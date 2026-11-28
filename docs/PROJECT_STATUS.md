@@ -1,12 +1,25 @@
 # LearnLens AI — Project Status and Continuity Checklist
 
-**Last updated:** 2026-11-27  
+**Last updated:** 2026-11-28  
 **Repository:** https://github.com/Wizzyfrosh/LearnLens-AI  
 **Branch:** main  
 **Extension version:** 0.1.0  
-**Current checkpoint:** Phases 4 and 5 are complete and user-confirmed in desktop Chrome. Phases 6.1–6.5 implement the sync protocol, authenticated Functions backend, local pull/recovery foundation, explicit consent review, persisted consent retrieval, and consent withdrawal. Latest verified commit is `e1b3fc21d9a1be5db3b5416f4af37cd13474878d`; CI run `46064574582` passed. The Functions backend is not deployed. Server-consent reads/writes, cloud pull, and artifact writes remain independently hard-disabled; no live Firebase request has been made. Production App Check for a Chrome extension and live Auth QA remain release gates.
+**Current checkpoint:** Hackathon Submission Sprint (November 28–30, 2026). Phases 4 and 5 are complete and user-confirmed in desktop Chrome. Phases 6.1–6.5 implement the optional sync protocol, authenticated Functions backend, local pull/recovery foundation, explicit consent review, persisted consent retrieval, and consent withdrawal; sync transport and all production gates remain disabled. The Turnstile custom App Check POC remains isolated in draft PR #2 and is deferred until after hackathon submission. Current `main` head is `f4dd355d0890589cda84c9aab91c9c8665248a34`; its CI run `46181675261` is pending. The previous successful main CI baseline is run `46064986820`. Firebase AI Logic runtime behavior, including a real cloud request and on-device inference on a supported Chrome desktop, still requires manual verification. Do not claim live AI success until that verification is recorded.
 
 > Phase 4/5 behavior was manually tested by the user. Phase 6 source and emulator behavior is CI-verified only. The new Account inbox/recovery UI has not yet been manually tested in desktop Chrome, and no live Firebase or two-device sync test has been completed.
+
+## 2026-11-28 — Hackathon Submission Sprint / Firebase AI Logic checkpoint
+
+- Submission target: November 30, 2026, 2:00 PM Pacific Time (11:00 PM WAT).
+- Critical path: verify the existing Firebase AI Logic integration in the actual extension; then complete product regression, release packaging, demo recording, and Devpost submission.
+- The repository code uses Firebase AI Logic with `GoogleAIBackend`, three inference preferences (`PREFER_ON_DEVICE`, `ONLY_ON_DEVICE`, and `ONLY_IN_CLOUD`), and maps the SDK-reported `inferenceSource` into the UI contract.
+- App Check debug mode is enabled by the CI build for hackathon testing. The debug token must be generated in the browser and registered against the matching Firebase Web App. Firebase AI Logic App Check enforcement must remain enabled. The debug provider is not production attestation.
+- Fixed the local-build documentation gap: `.env.example` now exposes `VITE_FIREBASE_APPCHECK_DEBUG` as false by default, and README explains setting it to true only in a private test build, registering the generated debug token, checking AI Logic App Check enforcement, and preparing Chrome Prompt API on-device inference.
+- Latest documentation commits: `7f4de5a7c0770a5ba6d8da22f660bb498dd994b9` (`.env.example`) and `f4dd355d0890589cda84c9aab91c9c8665248a34` (README).
+- CI run `46181675261` for the current main head was pending at this checkpoint; verify its final result before using the artifact.
+- Manual acceptance remains required: register the debug token, get one real cloud response, test on-device-only after the Prompt API model is available, test prefer-on-device and verify the returned source, and verify no cloud fallback occurs in on-device-only mode.
+- Do not deploy or enable optional cloud sync for the submission. Keep all four production sync gates disabled. Do not merge the Turnstile POC before submission.
+
 
 ## 1. Latest verified build
 
