@@ -45,13 +45,17 @@ describe("lesson quiz validation and scoring", () => {
   });
 
   it("accepts a valid quiz with transcript-grounded evidence", () => {
-    const questions = validateQuizResponse(JSON.stringify(payload), segments);
+    const questions = validateQuizResponse(JSON.stringify(payload), segments, 3);
     expect(questions).toHaveLength(3);
     expect(questions[0].type).toBe("multiple_choice");
   });
 
   it("accepts JSON wrapped in a markdown code fence", () => {
-    expect(validateQuizResponse("```json\n" + JSON.stringify(payload) + "\n```", segments)).toHaveLength(3);
+    expect(validateQuizResponse("```json\n" + JSON.stringify(payload) + "\n```", segments, 3)).toHaveLength(3);
+  });
+
+  it("rejects a response that does not match the requested question count", () => {
+    expect(() => validateQuizResponse(JSON.stringify(payload), segments, 5)).toThrow(/exactly 5 questions/i);
   });
 
   it("accepts a fully grounded ten-question quiz", () => {
@@ -59,44 +63,44 @@ describe("lesson quiz validation and scoring", () => {
       ...payload.questions[index % payload.questions.length],
       id: "ten-q" + (index + 1)
     }));
-    expect(validateQuizResponse(JSON.stringify({ questions }), segments)).toHaveLength(10);
+    expect(validateQuizResponse(JSON.stringify({ questions }), segments, 10)).toHaveLength(10);
   });
 
   it("matches timestamped evidence despite timestamp labels and punctuation differences", () => {
     const timestamped = structuredClone(payload);
     timestamped.questions[1].evidence = "[00:05] Chlorophyll absorbs light energy!";
-    expect(validateQuizResponse(JSON.stringify(timestamped), segments)).toHaveLength(3);
+    expect(validateQuizResponse(JSON.stringify(timestamped), segments, 3)).toHaveLength(3);
   });
   it("rejects malformed JSON and unsupported question types", () => {
-    expect(() => validateQuizResponse("{not json}", segments)).toThrow(/malformed/i);
+    expect(() => validateQuizResponse("{not json}", segments, 3)).toThrow(/malformed/i);
     const invalid = structuredClone(payload);
     (invalid.questions[0] as { type: string }).type = "essay";
-    expect(() => validateQuizResponse(JSON.stringify(invalid), segments)).toThrow(/unsupported type/i);
+    expect(() => validateQuizResponse(JSON.stringify(invalid), segments, 3)).toThrow(/unsupported type/i);
   });
 
   it("rejects unsupported evidence and invalid correct options", () => {
     const unsupported = structuredClone(payload);
     unsupported.questions[0].evidence = "The sun is made of cheese";
-    expect(() => validateQuizResponse(JSON.stringify(unsupported), segments)).toThrow(/not present/i);
+    expect(() => validateQuizResponse(JSON.stringify(unsupported), segments, 3)).toThrow(/not present/i);
     const wrongAnswer = structuredClone(payload);
     wrongAnswer.questions[0].correctAnswer = "Not an option";
-    expect(() => validateQuizResponse(JSON.stringify(wrongAnswer), segments)).toThrow(/match one of its options/i);
+    expect(() => validateQuizResponse(JSON.stringify(wrongAnswer), segments, 3)).toThrow(/match one of its options/i);
   });
 
   it("rejects a correct answer that is not stated in the lesson transcript", () => {
     const unsupported = structuredClone(payload);
     unsupported.questions[0].correctAnswer = "Glucose";
-    expect(() => validateQuizResponse(JSON.stringify(unsupported), segments)).toThrow(/not explicitly supported/i);
+    expect(() => validateQuizResponse(JSON.stringify(unsupported), segments, 3)).toThrow(/not explicitly supported/i);
   });
 
   it("rejects true/false questions with invalid option labels", () => {
     const invalid = structuredClone(payload);
     invalid.questions[1].options = ["Yes", "No"];
-    expect(() => validateQuizResponse(JSON.stringify(invalid), segments)).toThrow(/True\/False options/i);
+    expect(() => validateQuizResponse(JSON.stringify(invalid), segments, 3)).toThrow(/True\/False options/i);
   });
 
   it("scores objective questions and leaves short answers outside objective scoring", () => {
-    const questions = validateQuizResponse(JSON.stringify(payload), segments);
+    const questions = validateQuizResponse(JSON.stringify(payload), segments, 3);
     const result = scoreObjectiveAnswers(questions, { q1: "ATP", q2: "false", q3: "cell respiration" });
     expect(result.score).toBe(1);
     expect(result.total).toBe(2);
@@ -117,9 +121,9 @@ describe("lesson quiz validation and scoring", () => {
 
   it("requires between three and ten questions and unique IDs", () => {
     const tooFew = { questions: payload.questions.slice(0, 2) };
-    expect(() => validateQuizResponse(JSON.stringify(tooFew), segments)).toThrow(/between 3 and 10/i);
+    expect(() => validateQuizResponse(JSON.stringify(tooFew), segments, 3)).toThrow(/between 3 and 10/i);
     const duplicate = structuredClone(payload);
     duplicate.questions[1].id = "q1";
-    expect(() => validateQuizResponse(JSON.stringify(duplicate), segments)).toThrow(/unique/i);
+    expect(() => validateQuizResponse(JSON.stringify(duplicate), segments, 3)).toThrow(/unique/i);
   });
 });
