@@ -23,6 +23,42 @@
 - Do not deploy or enable optional cloud sync for the submission. Keep all four production sync gates disabled. Do not merge the Turnstile POC before submission.
 
 
+## 2026-11-28 — Cloud sync and disabled-feature audit
+
+**Audited against current `main` source:** `src/services/sync-transport.ts`, `src/services/sync-pull-client.ts`, `src/services/sync-settings-client.ts`, `functions/src/index.ts`, `functions/src/sync-settings.ts`, `firestore.rules`, `src/ui/App.tsx`, `src/services/firebase-ai.ts`, and repository root contents.
+
+### Cloud sync gates — all disabled
+
+- `SYNC_CLOUD_WRITES_ENABLED = false`: `dispatchSyncRequest` is a hard-fail stub and performs no network/Firestore request.
+- `SYNC_CLOUD_PULL_ENABLED = false`: `pullSyncCategoryFromFirebase` rejects before Firebase callable invocation.
+- `SYNC_SERVER_CONSENT_READS_ENABLED = false`: Account UI does not fetch persisted server consent.
+- `SYNC_SERVER_CONSENT_WRITES_ENABLED = false`: consent submission and withdrawal do not call the server.
+- Local category choices and local claim preparation can be stored in IndexedDB; the UI explicitly says these choices do not upload records. They are not server consent and not cloud sync.
+- Local notes, quizzes, attempts and lesson data continue to work in IndexedDB; this is not disabled by the cloud-sync gates.
+
+### Backend/deployment status
+
+- Firebase Functions source exports `getSyncSettings`, `updateSyncSettings`, `syncMutation`, and `syncPull`; all use `enforceAppCheck: true` and verified caller checks.
+- No `.firebaserc` exists at repository root; current repository evidence does not show a bound/deployed production Firebase Functions project.
+- Firestore rules allow only the authenticated account's sync-settings document under the defined verified-auth policy; all other artifact document reads/writes are denied by the catch-all rule.
+- Sync cursor signing requires `SYNC_CURSOR_HMAC_KEY`; deployment documentation says this Secret Manager key must be configured before deploying pull.
+- The server-side sync implementation being present in source and emulator-tested does not mean the live sync backend is deployed or enabled.
+
+### Other disabled, gated, or deferred capabilities
+
+- **Production App Check for the Chrome extension:** not approved. The current AI adapter uses a debug provider. User confirmed the registered debug token works for Firebase AI Logic; that is hackathon/test configuration, not production attestation for distributing the extension.
+- **Audio transcription:** implemented as an optional cloud feature. Its consent checkbox initializes unchecked; audio is sent only after explicit user consent and the feature requires configured Firebase/App Check. It is unavailable in the `ONLY_ON_DEVICE` tutor mode because transcription is cloud-only. This is a privacy gate, not a broken feature.
+- **On-device inference:** code paths exist for prefer-on-device and on-device-only. User-confirmed AI Logic success does not yet establish that Gemini Nano ran locally or that `inferenceSource` was `ON_DEVICE`; record that separately when tested on supported Chrome hardware.
+- **Authentication:** email/password account flows are implemented; OAuth popup/redirect providers are deferred. Live sign-in, verification, password reset and account-switch QA must be tracked separately from AI Logic success.
+- **Automatic captions:** capture depends on captions rendered by the YouTube player; videos without accessible/rendered captions require transcript import or the separately consented cloud audio transcription path.
+- **TikTok/Facebook adapters and Android companion:** deferred roadmap items, not part of the current Chrome hackathon critical path.
+- **Turnstile custom App Check POC:** isolated in draft PR #2 and intentionally not merged into `main` or required for the hackathon debug-token flow.
+
+### Rationale
+
+Cloud artifact sync is intentionally withheld because the extension's debug App Check provider is not production attestation, live Auth and deployment have not been approved, the sync backend is not deployed, and two-device end-to-end QA has not passed. Enabling only one gate would create an inconsistent or unsafe partial release. Keep all four sync gates false until the complete production release criteria are satisfied.
+
+
 ## 1. Latest verified build
 
 - **CI run:** https://github.com/Wizzyfrosh/LearnLens-AI/actions/runs/46064574582
