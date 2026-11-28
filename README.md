@@ -41,13 +41,46 @@ This repository contains the first extension scaffold:
 
 ## Local setup
 
-1. Install dependencies: `npm install`
-2. Copy `.env.example` to `.env.local` and add your Firebase web app configuration.
-3. Run checks and build: `npm run typecheck && npm run build`
-4. Open `chrome://extensions`, enable Developer mode, and choose **Load unpacked**.
-5. Select the generated `dist` directory.
+1. Install dependencies: `npm install`.
+2. Copy `.env.example` to `.env.local`.
+3. Add the four Firebase Web App values to `.env.local`. Use the same Firebase project that has Firebase AI Logic enabled.
+4. For a private local/hackathon test build, set `VITE_FIREBASE_APPCHECK_DEBUG=true` in `.env.local`. This flag is required by the current AI adapter; without it, cloud AI requests intentionally stop with a configuration error.
+5. Run checks and build: `npm run typecheck && npm run build`.
+6. Open `chrome://extensions`, enable Developer mode, and choose **Load unpacked**.
+7. Select the generated `dist` directory. Keep using the same unpacked extension folder so the extension ID and its browser-local debug token remain stable.
 
-For hybrid inference, Firebase AI Logic must be enabled in the Firebase console and App Check must be configured. Do not commit debug tokens. The Chrome Prompt API may require enabling the relevant Chrome flag and downloading the on-device model. On-device inference is currently supported only on desktop Chrome 139+ and does not support native multi-turn chat; LearnLens sends each question as a single-turn prompt with transcript context.
+### Firebase AI Logic and App Check test setup
+
+Firebase AI Logic requires App Check. For this hackathon test build, the app uses Firebase's debug-token flow; the hackathon rules explicitly accept debug tokens. The debug token is generated in the browser and must be registered against the Firebase Web App used by this extension.
+
+1. In Firebase Console, complete **AI Services → AI Logic → Get started** for the existing project. Select the Gemini Developer API for the current low-friction test setup.
+2. Open **Security → App Check → Apps**, select the registered LearnLens Web App, and open **Manage debug tokens**.
+3. Load the extension and make the first AI request. Because App Check is initialized when the AI service is first used, open the LearnLens side-panel DevTools Console after that request and find the `AppCheck debug token` message.
+4. Register that exact token under **Manage debug tokens**. Do not send it in chat, commit it, put it in the repository, or include it in a public demo.
+5. Under **Security → App Check → APIs**, confirm Firebase AI Logic is **Enforced**. Do not disable enforcement to work around an invalid token; register the correct debug token instead.
+6. Reload the extension and retry a cloud AI request. Confirm the response is real and that the UI reports the SDK-returned inference source.
+
+The GitHub Actions build already sets `VITE_FIREBASE_APPCHECK_DEBUG=true`. A local build must set the same variable in `.env.local`. The debug provider is permitted for the hackathon test flow but is not production attestation and must not be distributed as a production build.
+
+### On-device inference test setup
+
+Firebase AI Logic Web on-device inference uses Chrome's Prompt API (Gemini Nano). It requires desktop Chrome 139 or later and the Chrome flag `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input` enabled, followed by a browser restart. The model is downloaded separately and may take several minutes.
+
+From the LearnLens side-panel DevTools Console, check model availability with:
+
+```js
+await LanguageModel.availability()
+```
+
+Wait until the model reports `available` before testing the on-device-only route. If it reports `downloadable`, the model can be downloaded with:
+
+```js
+await LanguageModel.create()
+```
+
+Use **On-device only** to prove a local request: it must fail rather than silently fall back when the local model is unavailable. Use **Prefer on-device** separately to observe the SDK's actual source; while the model is still downloading, this mode can fall back to cloud. The app displays the actual `inferenceSource` returned by Firebase AI Logic, not the selected preference.
+
+On-device inference supports single-turn text generation, not native multi-turn chat. LearnLens sends each question as a single-turn prompt with bounded transcript context.
 
 ## Important implementation limits
 
@@ -90,7 +123,7 @@ After adding or changing these secrets, open **Actions → CI → Run workflow**
 
 The workflow enables the Firebase App Check debug provider for controlled testing. When the side panel first initializes App Check, Firebase prints a debug token in the side-panel DevTools console. Open DevTools for the LearnLens side panel (right-click inside the panel and choose **Inspect**, where available), copy the token, then register it under **Firebase Console → App Check → Apps → Manage debug tokens**. Keep the token private; never commit it to GitHub.
 
-Do not enable Firebase AI Logic App Check enforcement until the extension's requests appear as valid in App Check metrics. This debug setup is for testing only, not production attestation.
+Firebase AI Logic App Check enforcement must remain enabled. Use the registered debug token for the private hackathon test build. The debug provider is not production attestation; register a supported production attestation provider before distributing the AI feature to end users.
 
 ## License
 
