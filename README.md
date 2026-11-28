@@ -15,22 +15,23 @@ Read these files before contributing or handing this project to another AI codin
 - [Cloud Sync Data Model](./docs/CLOUD_SYNC_DATA_MODEL.md) — Phase 6 data contracts, account isolation, conflict/tombstone policy, and security threat model.
 - [Phase 6B Auth Setup](./docs/PHASE6B_AUTH_SETUP.md) — enable Email/Password, verify account flows in Chrome, and run Firestore Rules emulator tests.
 
-## Current milestone: Chrome extension foundation
+## Current milestone: hackathon-ready Chrome extension MVP
 
-This repository contains the first extension scaffold:
+The Chrome extension now implements the main local learning workflow:
 
-- Chrome Extension Manifest V3 with a side panel
-- React + TypeScript + Vite + Tailwind CSS
-- YouTube watch-page detection, including same-tab SPA navigation
-- User-started automatic capture of captions rendered by YouTube
-- Live caption segments supplied directly to the lesson tutor and saved locally
-- Optional VTT/SRT/plain-text transcript import fallback
-- Timestamp-preserving transcript parsing
-- Firebase AI Logic hybrid tutor adapter
-- Explicit on-device-only, cloud-only, and prefer-on-device modes
-- Inference source shown with each answer
-- Optional Firebase email/password account sign-in through the Manifest V3 `firebase/auth/web-extension` entry point
-- Deny-by-default Firestore rules with emulator tests for per-user sync-settings access
+- Manifest V3 side panel with React, TypeScript, Vite, and Tailwind CSS.
+- YouTube watch-page detection, including same-tab SPA navigation.
+- Learner-started capture of captions visibly rendered by YouTube, plus VTT/SRT/plain-text import.
+- Timestamp-preserving transcript context for Tutor questions and timestamp-range quizzes.
+- Firebase AI Logic for Tutor questions, study-note drafting, quiz generation, and optional consented cloud audio transcription.
+- Three inference preferences: prefer on-device, on-device-only, and cloud-only. Tutor and quiz responses display the SDK-reported inference source; local inference still requires a real supported-device acceptance test before it can be claimed as verified.
+- AI-generated study notes are saved locally and can be edited, searched, reopened, and exported.
+- Transcript-grounded quizzes support multiple-choice, true/false, and short-answer questions, with local objective scoring, advisory short-answer feedback, and saved attempts.
+- IndexedDB stores lesson transcripts, notes, quizzes, and quiz attempts locally, including restore/history workflows.
+- Optional Firebase email/password authentication is implemented in the extension, but the complete live account lifecycle still needs desktop Chrome QA.
+- Sync protocol, local recovery UI, Firestore rules, and Firebase Functions source exist, but cloud consent reads/writes, cloud pull, and cloud artifact writes are all hard-disabled. The project has no confirmed live sync deployment.
+
+The current hackathon build uses the Firebase App Check debug-token flow accepted by the contest rules. This is controlled test configuration, not a production attestation design.
 
 ## Requirements
 
@@ -99,16 +100,22 @@ On-device inference supports single-turn text generation, not native multi-turn 
 - Audio transcription is a separate cloud feature: it requires an explicit unchecked-by-default consent, and lesson audio is sent to Firebase AI Logic only after the App Check debug configuration is active.
 - The current Chrome audio path captures tab audio only, converts it into short in-memory WAV chunks, and does not save raw audio files. Audio-derived transcript segments do not claim exact video timestamps.
 - The current App Check configuration is for controlled development/testing only. Never publish an App Check debug token or treat the debug provider as production attestation.
-- Firebase App Check enforcement and a production extension-compatible attestation strategy must be completed before release.
+- Keep Firebase AI Logic App Check enforcement enabled. The registered debug-token configuration is for the private hackathon test build only; a production-compatible extension attestation strategy is required before general public distribution.
 
-## Planned next steps
+## Final hackathon release checklist
 
-1. Enable Firebase Email/Password for the configured project and complete the desktop Chrome account-flow checklist in `docs/PHASE6B_AUTH_SETUP.md`.
-2. Resolve and verify a production-compatible App Check strategy for the installed Chrome extension.
-3. Add the IndexedDB v6 sync metadata/outbox migration and tested allow-listed cloud DTO mappers.
-4. Implement explicit opt-in sync for notes, quizzes, attempts, and minimal lesson metadata only; keep transcripts and raw audio local by default.
-5. Add conflict review, tombstone propagation, export/delete workflows, and multi-device QA.
+1. On supported desktop Chrome, test **On-device only** and confirm the response reports `ON_DEVICE`. Test **Prefer on-device** separately and record the actual source shown by the SDK. Never describe a cloud response as local inference.
+2. Run one final desktop Chrome regression: YouTube context, transcript capture/import, Tutor response, note drafting after capture stops, selected-note export, quiz generation/scoring, and local restore after reopening the side panel.
+3. Download and inspect the latest successful GitHub Actions extension artifact. Keep the Firebase debug token private and use the same unpacked extension identity when continuing local tests.
+4. Record a public YouTube demo of no more than three minutes, with English narration or subtitles, showing real extension behavior.
+5. Complete the Devpost entry before the official deadline. Describe the pre-existing project and contest-period work accurately, and disclose any incomplete or deferred features.
 
+## Deferred after the hackathon
+
+- Select and verify a production-compatible App Check strategy for the published Chrome extension ID before general public distribution.
+- Complete live Email/Password account QA (verification, password reset, sign-in, session restoration, and sign-out).
+- Deploy and activate cloud sync only after production App Check, live Auth, server consent, cursor secret, Firestore review, and two-device QA are approved. Keep the four existing sync gates false until then.
+- Consider TikTok/Facebook adapters and Android only after the Chrome learning workflow is stable and supported transcript access is demonstrated.
 
 ### GitHub Actions Firebase configuration
 
