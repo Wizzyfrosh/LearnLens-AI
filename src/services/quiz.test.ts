@@ -121,7 +121,7 @@ describe("lesson quiz validation and scoring", () => {
 
   it("requires between three and ten questions and unique IDs", () => {
     const tooFew = { questions: payload.questions.slice(0, 2) };
-    expect(() => validateQuizResponse(JSON.stringify(tooFew), segments, 3)).toThrow(/between 3 and 10/i);
+    expect(() => validateQuizResponse(JSON.stringify(tooFew), segments, 3)).toThrow(/exactly 3 questions/i);
     const duplicate = structuredClone(payload);
     duplicate.questions[1].id = "q1";
     expect(() => validateQuizResponse(JSON.stringify(duplicate), segments, 3)).toThrow(/unique/i);
