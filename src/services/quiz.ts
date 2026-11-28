@@ -92,7 +92,7 @@ function extractJsonObject(text: string): unknown {
   throw new Error("The AI response contained incomplete JSON. Generate the quiz again.");
 }
 
-export function validateQuizResponse(text: string, segments: TranscriptSegment[]): QuizQuestion[] {
+export function validateQuizResponse(text: string, segments: TranscriptSegment[], expectedQuestionCount: number): QuizQuestion[] {
   let parsed: unknown;
   try {
     parsed = extractJsonObject(text);
@@ -104,9 +104,12 @@ export function validateQuizResponse(text: string, segments: TranscriptSegment[]
     throw new Error("The AI response is missing its questions array.");
   }
 
+  if (!Number.isInteger(expectedQuestionCount) || expectedQuestionCount < 3 || expectedQuestionCount > 10) {
+    throw new Error("Choose between 3 and 10 quiz questions.");
+  }
   const rawQuestions = (parsed as { questions: unknown[] }).questions;
-  if (rawQuestions.length < 3 || rawQuestions.length > 10) {
-    throw new Error("A quiz must contain between 3 and 10 questions.");
+  if (rawQuestions.length !== expectedQuestionCount) {
+    throw new Error(`The generated quiz must contain exactly ${expectedQuestionCount} questions.`);
   }
 
   const transcript = normalizeEvidence(segments.map((segment) => segment.text).join(" "));
