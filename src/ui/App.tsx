@@ -1526,7 +1526,7 @@ export default function App() {
           if (activeSessionIdRef.current !== targetSessionId) return;
         }
         try {
-          questions = validateQuizResponse(generated.text, quizSegments);
+          questions = validateQuizResponse(generated.text, quizSegments, quizQuestionCount);
           validationError = null;
           break;
         } catch (cause) {
