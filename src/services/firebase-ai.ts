@@ -217,7 +217,8 @@ export async function askLearnLens(
   question: string,
   segments: TranscriptSegment[],
   preference: InferencePreference,
-  onDownloadProgress?: (progress: number | null) => void
+  onDownloadProgress?: (progress: number | null) => void,
+  onTextUpdate?: (text: string) => void
 ): Promise<TutorReply> {
   if (!segments.length) throw new Error("Add a transcript before asking a question.");
   const modes = {
@@ -270,21 +271,42 @@ export async function askLearnLens(
     "",
     `LEARNER QUESTION: ${question}`
   ].join("\n");
-  const generationRequest = model.generateContent(prompt);
-  const result = preference === "only_on_device" ? await withOnDeviceResponseTimeout(generationRequest) : await withAppCheckGuidance(generationRequest);
-  const source = result.response.inferenceSource;
+  let acceptStreamUpdates = true;
+  const generationRequest = (async () => {
+    const streamResult = await model.generateContentStream(prompt);
+    let streamedText = "";
 
-  // Firebase exposes lowercase enum values. Keep LearnLens's UI contract
-  // stable while mapping only the two documented SDK values.
-  const inferenceSource: TutorReply["inferenceSource"] =
-    source === InferenceSource.ON_DEVICE
-      ? "ON_DEVICE"
-      : source === InferenceSource.IN_CLOUD
-        ? "IN_CLOUD"
-        : "UNKNOWN";
+    for await (const chunk of streamResult.stream) {
+      const chunkText = chunk.text();
+      if (!chunkText) continue;
+      streamedText += chunkText;
+      if (acceptStreamUpdates) onTextUpdate?.(streamedText);
+    }
 
-  return {
-    text: result.response.text(),
-    inferenceSource
-  };
+    const response = await streamResult.response;
+    return {
+      text: response.text() || streamedText,
+      inferenceSource: response.inferenceSource
+    };
+  })();
+
+  try {
+    const result = preference === "only_on_device"
+      ? await withOnDeviceResponseTimeout(generationRequest)
+      : await withAppCheckGuidance(generationRequest);
+
+    // Firebase exposes lowercase enum values. Keep LearnLens's UI contract
+    // stable while mapping only the two documented SDK values.
+    const inferenceSource: TutorReply["inferenceSource"] =
+      result.inferenceSource === InferenceSource.ON_DEVICE
+        ? "ON_DEVICE"
+        : result.inferenceSource === InferenceSource.IN_CLOUD
+          ? "IN_CLOUD"
+          : "UNKNOWN";
+
+    return { text: result.text, inferenceSource };
+  } finally {
+    // A timed-out stream may finish later; never let it overwrite a new UI state.
+    acceptStreamUpdates = false;
+  }
 }
