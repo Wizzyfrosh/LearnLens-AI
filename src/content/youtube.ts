@@ -1,6 +1,11 @@
 import type { TranscriptSegment } from "../shared/types";
 import type { ExtensionMessage } from "../shared/messages";
 import { readVisibleCaptionText, readYouTubeVideoContext } from "./youtube-context";
+import {
+  shouldAcceptCaptionForVideo,
+  shouldStopCaptureAtVideoEnd,
+  shouldStopCaptureForVideoChange
+} from "./capture-lifecycle";
 (() => {
   const isolatedWindow = window as Window & { __learnLensYouTubeContentScriptReady?: boolean };
   if (isolatedWindow.__learnLensYouTubeContentScriptReady) return;
@@ -18,6 +23,7 @@ let lastCaptionAt = -Infinity;
 let captionSequence = 0;
 let captureVideoId = "";
 let hasCapturedCaption = false;
+let observedVideoElement: HTMLVideoElement | null = null;
 let quizOverlayHost: HTMLDivElement | null = null;
 
 function send(message: ExtensionMessage): void {
@@ -37,8 +43,8 @@ function publishContext(): void {
 
   if (key === lastContextKey) return;
 
-  if (isCaptionCaptureActive && context?.videoId !== captureVideoId) {
-    stopCaptionCapture("The lesson changed. Start learning again to capture the new video.");
+  if (shouldStopCaptureForVideoChange(isCaptionCaptureActive, captureVideoId, context?.videoId ?? null)) {
+    stopCaptionCapture("The YouTube lesson changed. Capture stopped. Start learning again to capture the new video.");
   }
 
   lastContextKey = key;
@@ -57,6 +63,31 @@ function scheduleContextRefresh(): void {
   for (const delay of [0, 120, 400, 900]) {
     refreshTimers.push(window.setTimeout(publishContext, delay));
   }
+}
+
+function detachVideoEndedListener(): void {
+  observedVideoElement?.removeEventListener("ended", handleVideoEnded);
+  observedVideoElement = null;
+}
+
+function handleVideoEnded(): void {
+  const endedContext = readCurrentContext();
+  const endedVideoId = captureVideoId;
+  if (!shouldStopCaptureAtVideoEnd(isCaptionCaptureActive, endedVideoId, endedContext?.videoId ?? "")) return;
+
+  stopCaptionCapture(
+    "This YouTube lesson has ended. Capture stopped automatically. Start learning again to capture the next video."
+  );
+  send({ type: "LEARNLENS_CAPTURE_FINISHED", videoId: endedVideoId });
+}
+
+function attachVideoEndedListener(): void {
+  const currentVideo = document.querySelector("video");
+  if (currentVideo === observedVideoElement) return;
+  detachVideoEndedListener();
+  if (!currentVideo) return;
+  observedVideoElement = currentVideo;
+  currentVideo.addEventListener("ended", handleVideoEnded);
 }
 
 function emitCaptureStatus(status: "idle" | "waiting_for_captions" | "capturing" | "unsupported" | "error", message: string): void {
@@ -89,8 +120,8 @@ function publishVisibleCaption(): void {
   if (text === lastCaptionText && startSeconds - lastCaptionAt < 2) return;
 
   const context = readCurrentContext();
-  if (!context || context.videoId !== captureVideoId) {
-    stopCaptionCapture("The active lesson changed. Start learning again to continue.");
+  if (!context || !shouldAcceptCaptionForVideo(isCaptionCaptureActive, captureVideoId, context.videoId)) {
+    stopCaptionCapture("The active lesson changed. Start learning again to continue.", false);
     return;
   }
 
@@ -105,7 +136,7 @@ function publishVisibleCaption(): void {
     text,
     source: "visible-captions"
   };
-  send({ type: "LEARNLENS_CAPTION_SEGMENT", payload: segment });
+  send({ type: "LEARNLENS_CAPTION_SEGMENT", videoId: context.videoId, payload: segment });
   if (!hasCapturedCaption) {
     hasCapturedCaption = true;
     emitCaptureStatus("capturing", "Capturing captions currently rendered by YouTube.");
@@ -163,20 +194,27 @@ function startCaptionCapture(): void {
   // A MutationObserver attached to the old player node can then become detached.
   // Keep the observer for fast updates, but also poll the current rendered caption
   // nodes while capture is active so player replacement cannot silently stall capture.
+  attachVideoEndedListener();
   attachCaptionObserver();
   captionPollTimer = window.setInterval(() => {
-    if (isCaptionCaptureActive) publishVisibleCaption();
+    if (!isCaptionCaptureActive) return;
+    attachVideoEndedListener();
+    publishVisibleCaption();
   }, 500);
 }
 
-function stopCaptionCapture(message = "Lesson capture stopped."): void {
-  // Flush the currently rendered caption before disconnecting the observer.
-  // This prevents the final debounced caption from being lost when the learner stops.
-  publishVisibleCaption();
+function stopCaptionCapture(message = "Lesson capture stopped.", flushFinalCaption = true): void {
+  // A context switch may already have replaced the video DOM. Flush only while
+  // the old video is still the active context; never recurse on a video mismatch.
+  const stoppingVideoId = captureVideoId;
+  if (flushFinalCaption && stoppingVideoId && readCurrentContext()?.videoId === stoppingVideoId) {
+    publishVisibleCaption();
+  }
   isCaptionCaptureActive = false;
   captureVideoId = "";
   hasCapturedCaption = false;
   disconnectCaptionObservers();
+  detachVideoEndedListener();
   emitCaptureStatus("idle", message);
 }
 

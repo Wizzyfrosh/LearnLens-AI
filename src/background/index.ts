@@ -1,18 +1,19 @@
 import type { ExtensionMessage, ActiveContextResponse } from "../shared/messages";
 import type { VideoContext } from "../shared/types";
+import {
+  shouldAcceptCaptionForVideo,
+  shouldStopCaptureAtVideoEnd,
+  shouldStopCaptureForVideoChange
+} from "../content/capture-lifecycle";
 
 let activeContext: VideoContext | null = null;
 let contextSyncVersion = 0;
 let publishQueue: Promise<void> = Promise.resolve();
 let captionCaptureTabId: number | null = null;
-const captionStateReady = chrome.storage.session.get("captionCaptureTabId").then((stored) => {
+let captionCaptureVideoId = "";
+const captionStateReady = chrome.storage.session.get(["captionCaptureTabId", "captionCaptureVideoId"]).then((stored) => {
   captionCaptureTabId = typeof stored.captionCaptureTabId === "number" ? stored.captionCaptureTabId : null;
-}).catch(() => undefined);
-let audioCaptureTabId: number | null = null;
-let audioCaptureVideoId = "";
-const audioStateReady = chrome.storage.session.get(["audioCaptureTabId", "audioCaptureVideoId"]).then((stored) => {
-  audioCaptureTabId = typeof stored.audioCaptureTabId === "number" ? stored.audioCaptureTabId : null;
-  audioCaptureVideoId = typeof stored.audioCaptureVideoId === "string" ? stored.audioCaptureVideoId : "";
+  captionCaptureVideoId = typeof stored.captionCaptureVideoId === "string" ? stored.captionCaptureVideoId : "";
 }).catch(() => undefined);
 
 function videoIdFromUrl(value?: string): string | null {
@@ -66,16 +67,21 @@ async function syncActiveTabContext(tabId: number): Promise<void> {
   }
 }
 
-async function stopCaptionCapture(tabId: number, message: string): Promise<void> {
+async function stopCaptionCapture(tabId: number, message: string, expectedVideoId?: string): Promise<void> {
   await captionStateReady;
+  if (captionCaptureTabId !== tabId) return;
+  if (expectedVideoId && captionCaptureVideoId !== expectedVideoId) return;
+
   try {
     await chrome.tabs.sendMessage(tabId, { type: "LEARNLENS_CONTENT_STOP_CAPTION_CAPTURE" } satisfies ExtensionMessage);
   } catch {
     // The tab may have navigated away or closed.
   }
-  if (captionCaptureTabId === tabId) {
+
+  if (captionCaptureTabId === tabId && (!expectedVideoId || captionCaptureVideoId === expectedVideoId)) {
     captionCaptureTabId = null;
-    await chrome.storage.session.remove("captionCaptureTabId").catch(() => undefined);
+    captionCaptureVideoId = "";
+    await chrome.storage.session.remove(["captionCaptureTabId", "captionCaptureVideoId"]).catch(() => undefined);
     broadcast({ type: "LEARNLENS_CAPTURE_STATUS", payload: { status: "idle", message } });
   }
 }
@@ -89,7 +95,8 @@ async function startCaptionCapture(tabId: number): Promise<void> {
   }
 
   const tab = await chrome.tabs.get(tabId);
-  if (!videoIdFromUrl(tab.url)) {
+  const videoId = videoIdFromUrl(tab.url);
+  if (!videoId) {
     broadcast({ type: "LEARNLENS_CAPTURE_STATUS", payload: { status: "unsupported", message: "Open a YouTube watch page before starting lesson capture." } });
     return;
   }
@@ -99,10 +106,10 @@ async function startCaptionCapture(tabId: number): Promise<void> {
   }
 
   captionCaptureTabId = tabId;
-  // Service workers are routinely suspended by Chrome. Persist capture ownership
-  // before contacting the content script so caption messages are still accepted
-  // after the worker is restarted between caption updates.
-  await chrome.storage.session.set({ captionCaptureTabId });
+  captionCaptureVideoId = videoId;
+  // A service worker may be suspended between caption updates. Persist both
+  // the tab and YouTube video identity before attaching the content script.
+  await chrome.storage.session.set({ captionCaptureTabId, captionCaptureVideoId });
   try {
     await chrome.tabs.sendMessage(tabId, { type: "LEARNLENS_CONTENT_START_CAPTION_CAPTURE" } satisfies ExtensionMessage);
   } catch {
@@ -116,69 +123,20 @@ async function startCaptionCapture(tabId: number): Promise<void> {
       await chrome.tabs.sendMessage(tabId, { type: "LEARNLENS_CONTENT_START_CAPTION_CAPTURE" } satisfies ExtensionMessage);
     } catch {
       captionCaptureTabId = null;
-      await chrome.storage.session.remove("captionCaptureTabId").catch(() => undefined);
+      captionCaptureVideoId = "";
+      await chrome.storage.session.remove(["captionCaptureTabId", "captionCaptureVideoId"]).catch(() => undefined);
       broadcast({ type: "LEARNLENS_CAPTURE_STATUS", payload: { status: "error", message: "LearnLens could not attach its YouTube caption reader. Reload the lesson tab and retry." } });
     }
   }
 }
 
 
-async function stopAudioCapture(tabId: number, message: string): Promise<void> {
-  await audioStateReady;
-  if (audioCaptureTabId !== tabId) return;
-  audioCaptureTabId = null;
-  audioCaptureVideoId = "";
-  await chrome.storage.session.remove(["audioCaptureTabId", "audioCaptureVideoId"]).catch(() => undefined);
-  try { await chrome.runtime.sendMessage({ type: "LEARNLENS_OFFSCREEN_STOP_AUDIO_CAPTURE" } satisfies ExtensionMessage); } catch {}
-  broadcast({ type: "LEARNLENS_AUDIO_CAPTURE_STATUS", payload: { status: "idle", message } });
-}
-async function startAudioCapture(tabId: number, videoId: string, streamId: string): Promise<void> {
-  await audioStateReady;
-  const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (activeTab?.id !== tabId) throw new Error("Switch to the lesson tab before starting audio transcription.");
-  const tab = await chrome.tabs.get(tabId);
-  if (videoIdFromUrl(tab.url) !== videoId) throw new Error("The active YouTube lesson changed. Try again.");
-  if (captionCaptureTabId !== null) await stopCaptionCapture(captionCaptureTabId, "Caption capture stopped because audio transcription started.");
-  if (audioCaptureTabId !== null) await stopAudioCapture(audioCaptureTabId, "Previous audio capture stopped.");
-
-  if (!(await chrome.offscreen.hasDocument())) {
-    await chrome.offscreen.createDocument({
-      url: "offscreen.html",
-      reasons: ["USER_MEDIA"],
-      justification: "Capture active lesson tab audio only after the learner explicitly starts audio transcription."
-    });
-  }
-
-  // The side panel acquires this stream ID synchronously from the learner's
-  // click handler. Do not request it here: awaiting worker operations would
-  // lose the user gesture required by Chrome tabCapture.
-  if (!streamId) throw new Error("Chrome did not provide an audio stream ID for this lesson.");
-
-  audioCaptureTabId = tabId;
-  audioCaptureVideoId = videoId;
-  await chrome.storage.session.set({ audioCaptureTabId, audioCaptureVideoId });
-
-  const response = await chrome.runtime.sendMessage({
-    type: "LEARNLENS_OFFSCREEN_START_AUDIO_CAPTURE",
-    tabId,
-    videoId,
-    streamId
-  } satisfies ExtensionMessage) as { ok?: boolean; error?: string } | undefined;
-
-  if (!response?.ok) {
-    audioCaptureTabId = null;
-    audioCaptureVideoId = "";
-    await chrome.storage.session.remove(["audioCaptureTabId", "audioCaptureVideoId"]).catch(() => undefined);
-    throw new Error(response?.error || "The offscreen audio processor did not confirm that capture started.");
-  }
-}
-
 chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendResponse) => {
   if (message.type === "LEARNLENS_VIDEO_CONTEXT") {
     const senderTabId = sender.tab?.id;
     if (senderTabId === undefined) return;
-    if (senderTabId === audioCaptureTabId && message.payload?.videoId !== audioCaptureVideoId) {
-      void stopAudioCapture(senderTabId, "Audio transcription stopped because the lesson changed.");
+    if (senderTabId === captionCaptureTabId && shouldStopCaptureForVideoChange(true, captionCaptureVideoId, message.payload?.videoId ?? null)) {
+      void stopCaptionCapture(senderTabId, "Capture stopped because YouTube moved to another video. Start it again when ready.", captionCaptureVideoId);
     }
     void (async () => {
       const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -205,42 +163,26 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
     return;
   }
 
-  if (message.type === "LEARNLENS_START_AUDIO_CAPTURE") {
-    if (sender.url !== chrome.runtime.getURL("sidepanel.html")) return;
-    void startAudioCapture(message.tabId, message.videoId, message.streamId).then(() => {
-      sendResponse({ ok: true });
-    }).catch((error: unknown) => {
-      const detail = error instanceof Error ? error.message : "Could not start audio transcription.";
-      broadcast({ type: "LEARNLENS_AUDIO_CAPTURE_STATUS", payload: { status: "error", message: detail } });
-      sendResponse({ ok: false, error: detail });
-    });
-    return true;
-  }
-
-  if (message.type === "LEARNLENS_STOP_AUDIO_CAPTURE") {
-    if (sender.url !== chrome.runtime.getURL("sidepanel.html")) return;
-    void stopAudioCapture(message.tabId, "Audio transcription stopped.").then(() => sendResponse({ ok: true }));
-    return true;
-  }
-
-  if (message.type === "LEARNLENS_AUDIO_CAPTURE_STATUS" || message.type === "LEARNLENS_AUDIO_CHUNK") {
-    void audioStateReady.then(async () => {
-      if (sender.url !== chrome.runtime.getURL("offscreen.html") || audioCaptureTabId === null) return;
-      if (message.type === "LEARNLENS_AUDIO_CHUNK" && message.payload.videoId !== audioCaptureVideoId) return;
-      broadcast(message);
-      if (message.type === "LEARNLENS_AUDIO_CAPTURE_STATUS" && message.payload.status === "error") {
-        audioCaptureTabId = null;
-        audioCaptureVideoId = "";
-        await chrome.storage.session.remove(["audioCaptureTabId", "audioCaptureVideoId"]).catch(() => undefined);
-      }
-    }).then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
-    return true;
+  if (message.type === "LEARNLENS_CAPTURE_FINISHED") {
+    const senderTabId = sender.tab?.id;
+    if (senderTabId === undefined) return;
+    void captionStateReady.then(() => {
+      if (!shouldStopCaptureAtVideoEnd(captionCaptureTabId === senderTabId, captionCaptureVideoId, message.videoId)) return;
+      return stopCaptionCapture(
+        senderTabId,
+        "This YouTube lesson has ended. Capture stopped automatically. Start again for the next video.",
+        message.videoId
+      );
+    }).catch(() => undefined);
+    return;
   }
 
   if (message.type === "LEARNLENS_CAPTURE_STATUS" || message.type === "LEARNLENS_CAPTION_SEGMENT") {
     void captionStateReady.then(() => {
       const senderTabId = sender.tab?.id;
       if (senderTabId === undefined || senderTabId !== captionCaptureTabId) return;
+      if (message.type === "LEARNLENS_CAPTION_SEGMENT" &&
+        !shouldAcceptCaptionForVideo(true, captionCaptureVideoId, message.videoId)) return;
       broadcast(message);
     });
     return;
@@ -277,19 +219,16 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
   if (captionCaptureTabId !== null && captionCaptureTabId !== tabId) {
     void stopCaptionCapture(captionCaptureTabId, "Capture paused because you switched to another tab.");
   }
-  void audioStateReady.then(() => {
-    if (audioCaptureTabId !== null && audioCaptureTabId !== tabId) {
-      void stopAudioCapture(audioCaptureTabId, "Audio transcription stopped because you switched tabs.");
-    }
-  });
   void syncActiveTabContext(tabId);
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url) {
-    void audioStateReady.then(() => {
-      if (audioCaptureTabId === tabId && videoIdFromUrl(changeInfo.url) !== audioCaptureVideoId) {
-        void stopAudioCapture(tabId, "Audio transcription stopped because the lesson changed.");
+    void captionStateReady.then(() => {
+      const nextVideoId = videoIdFromUrl(changeInfo.url) ?? "";
+      if (captionCaptureTabId === tabId &&
+        shouldStopCaptureForVideoChange(true, captionCaptureVideoId, nextVideoId || null)) {
+        void stopCaptionCapture(tabId, "Capture stopped because the YouTube video changed. Start again to capture the next lesson.", captionCaptureVideoId);
       }
     });
   }
@@ -299,13 +238,11 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  void audioStateReady.then(() => {
-    if (audioCaptureTabId === tabId) void stopAudioCapture(tabId, "Audio transcription stopped because the lesson tab was closed.");
-  });
   void captionStateReady.then(async () => {
     if (captionCaptureTabId !== tabId) return;
     captionCaptureTabId = null;
-    await chrome.storage.session.remove("captionCaptureTabId").catch(() => undefined);
+    captionCaptureVideoId = "";
+    await chrome.storage.session.remove(["captionCaptureTabId", "captionCaptureVideoId"]).catch(() => undefined);
     broadcast({ type: "LEARNLENS_CAPTURE_STATUS", payload: { status: "idle", message: "Capture stopped because the lesson tab was closed." } });
   });
 });

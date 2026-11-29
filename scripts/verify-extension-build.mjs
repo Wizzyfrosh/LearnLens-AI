@@ -25,6 +25,14 @@ try {
 if (manifest.manifest_version !== 3) fail("manifest_version must be 3");
 else pass("Manifest V3");
 
+for (const [size, relativePath] of Object.entries(manifest.icons ?? {})) {
+  if (!existsSync(resolve(dist, relativePath))) fail(`extension icon ${size}px is missing: ${relativePath}`);
+  else pass(`extension icon ${size}px`);
+}
+for (const permission of ["tabCapture", "offscreen"]) {
+  if ((manifest.permissions ?? []).includes(permission)) fail(`removed audio permission is still present: ${permission}`);
+}
+
 const requiredPaths = [
   manifest.background?.service_worker,
   manifest.side_panel?.default_path,
@@ -39,25 +47,6 @@ for (const relativePath of requiredPaths) {
   if (!existsSync(resolve(dist, relativePath))) fail(`manifest target missing: ${relativePath}`);
   else pass(`manifest target exists: ${relativePath}`);
 }
-
-const offscreenPath = resolve(dist, "offscreen.html");
-if (!existsSync(offscreenPath)) {
-  fail("offscreen.html is missing; tab audio capture cannot start");
-} else {
-  pass("offscreen audio capture document");
-  const html = readFileSync(offscreenPath, "utf8");
-  const assetRefs = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
-  for (const asset of assetRefs) {
-    if (/^(https?:)?\/\//.test(asset) || asset.startsWith("data:")) continue;
-    const normalized = asset.replace(/^\.\//, "").replace(/^\//, "");
-    if (!existsSync(resolve(dist, normalized))) fail("offscreen document asset missing: " + asset);
-    else pass("offscreen document asset exists: " + asset);
-  }
-}
-
-const audioProcessorPath = resolve(dist, "audio-chunk-processor.js");
-if (!existsSync(audioProcessorPath)) fail("audio-chunk-processor.js is missing; offscreen PCM chunking cannot run");
-else pass("AudioWorklet processor asset");
 
 const panelPath = manifest.side_panel?.default_path
   ? resolve(dist, manifest.side_panel.default_path)
@@ -75,6 +64,8 @@ if (panelPath && existsSync(panelPath)) {
   else pass("side panel root mount element");
 }
 
+if (existsSync(resolve(dist, "offscreen.html"))) fail("removed offscreen audio document is still packaged");
+else pass("no unused offscreen audio document");
 if (!manifest.background?.service_worker) fail("background service worker is not configured");
 if (!manifest.side_panel?.default_path) fail("side panel default_path is not configured");
 if (!Array.isArray(manifest.content_scripts) || manifest.content_scripts.length === 0) {

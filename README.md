@@ -25,7 +25,9 @@ The Chrome extension now implements the main local learning workflow:
 - YouTube watch-page detection, including same-tab SPA navigation.
 - Learner-started capture of captions visibly rendered by YouTube, plus VTT/SRT/plain-text import.
 - Timestamp-preserving transcript context for Tutor questions and timestamp-range quizzes.
-- Firebase AI Logic for Tutor questions, study-note drafting, quiz generation, and optional consented cloud audio transcription.
+- Capture is tied to the YouTube video active when the learner selects Start learning; it stops when that video ends and does not continue through autoplay.
+- Quiz generation offers 5, 10, 15, 20, and 30 question presets plus a custom amount from 3 to 30.
+- Firebase AI Logic for Tutor questions, presentation-ready study-note drafting, and transcript-grounded quiz generation.
 - Three inference preferences: prefer on-device, on-device-only, and cloud-only. Tutor and quiz responses display the SDK-reported inference source; local inference still requires a real supported-device acceptance test before it can be claimed as verified.
 - AI-generated study notes are saved locally and can be edited, searched, reopened, and exported.
 - Transcript-grounded quizzes support multiple-choice, true/false, and short-answer questions, with local objective scoring, advisory short-answer feedback, and saved attempts.
@@ -88,7 +90,7 @@ On-device inference supports single-turn text generation, not native multi-turn 
 ## Important implementation limits
 
 - Automatic capture currently reads captions that YouTube visibly renders after the learner clicks Start learning. Learners may need to enable CC in the player.
-- This is not yet audio-only speech recognition. Videos with no rendered captions cannot be transcribed by the current capture path.
+- This is a YouTube-first, caption-based release. Videos without captions rendered by YouTube require manual VTT/SRT/TXT transcript import.
 - Manual VTT/SRT/TXT import remains an optional fallback.
 - TikTok and Facebook support will be capability-based, not promised for every video.
 - No private endpoint scraping, DRM circumvention, or unauthorized downloads.
@@ -99,8 +101,6 @@ On-device inference supports single-turn text generation, not native multi-turn 
 - Transcript content is untrusted input and must never be treated as model instructions.
 - Local-only inference uses `ONLY_ON_DEVICE`; it must not silently fall back to cloud.
 - Automatically captured captions and saved lesson transcripts are stored in IndexedDB on this device. Tutor requests send the bounded transcript context needed for the question; cloud processing follows the selected inference mode. On-device-only must never fall back to cloud.
-- Audio transcription is a separate cloud feature: it requires an explicit unchecked-by-default consent, and lesson audio is sent to Firebase AI Logic only after the App Check debug configuration is active.
-- The current Chrome audio path captures tab audio only, converts it into short in-memory WAV chunks, and does not save raw audio files. Audio-derived transcript segments do not claim exact video timestamps.
 - The current App Check configuration is for controlled development/testing only. Never publish an App Check debug token or treat the debug provider as production attestation.
 - Keep Firebase AI Logic App Check enforcement enabled. The registered debug-token configuration is for the private hackathon test build only; a production-compatible extension attestation strategy is required before general public distribution.
 
