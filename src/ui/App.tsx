@@ -1154,7 +1154,7 @@ export default function App() {
     setAnswer("");
     setSource("");
     try {
-      const reply = await askLearnLens(question.trim(), segments, preference, setProgress);
+      const reply = await askLearnLens(question.trim(), segments, preference, setProgress, setAnswer);
       if (preference === "only_on_device") void getOnDeviceModelAvailability().then(setDeviceModelAvailability);
       setAnswer(reply.text);
       setSource(reply.inferenceSource);
@@ -2669,12 +2669,12 @@ export default function App() {
           <textarea value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask about an idea, example, or section in this lesson..." rows={3} />
           <button className="primary-button" type="submit" disabled={busy || !question.trim() || segmentCount === 0 || Boolean(importedTranscript?.errors.length && !isLiveTranscript) || (preference === "only_on_device" && (deviceModelAvailability === "unavailable" || deviceModelAvailability === "unsupported"))}>
             {busy ? <LoaderCircle className="spin" size={16} /> : <Send size={15} />}
-            {busy ? "Thinking..." : "Ask LearnLens"}
+            {busy ? "Generating..." : "Ask LearnLens"}
           </button>
         </form>
         {busy && preference === "only_on_device" && <p className="ai-progress" role="status" aria-live="polite">{progress === -1 ? "Preparing on-device AI…" : progress !== null ? "Preparing local model: " + Math.round(progress * 100) + "%" : "Generating your explanation on this device…"}</p>}
         {error && <div className="error-box"><CircleHelp size={15} />{error}</div>}
-        {answer && <article className="answer-card" aria-live="polite"><div className="answer-meta">LEARNLENS RESPONSE <span>{source === "ON_DEVICE" ? "ON DEVICE" : source === "IN_CLOUD" ? "CLOUD" : "SOURCE UNKNOWN"}</span></div><div className="ai-response-content">{renderAiResponse(answer)}</div></article>}
+        {answer && <article className="answer-card" aria-live="polite"><div className="answer-meta">LEARNLENS RESPONSE <span>{busy ? "GENERATING" : source === "ON_DEVICE" ? "ON DEVICE" : source === "IN_CLOUD" ? "CLOUD" : "SOURCE UNKNOWN"}</span></div><div className="ai-response-content">{renderAiResponse(answer)}</div></article>}
       </section>}
 
       <footer>Your lessons, notes, and quizzes stay on this device. Optional online audio transcription starts only after you give permission.</footer>
