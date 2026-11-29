@@ -844,3 +844,48 @@ body:has(.shell.theme-light) { background: #f4f5f7; color: #202938; }
 .custom-quiz-count { display: grid; gap: 7px; margin-top: 8px; }
 .custom-quiz-count input { width: 100%; min-height: 38px; }
 #quiz-count-hint { display: block; margin-top: 6px; }
+
+
+/* Local voice controls for the Tutor. */
+.tutor-voice-preferences,.tutor-question-actions,.voice-input-controls,.tutor-speech-controls {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px;
+}
+.tutor-voice-preferences {
+  justify-content:space-between; margin:8px 0 10px; padding:9px 10px;
+  border:1px solid var(--ll-border,#e5e8f1); border-radius:11px;
+  background:var(--ll-accent-soft,#efedff);
+}
+.voice-auto-read { display:inline-flex; align-items:center; gap:7px; color:#50429c; font-size:10px; font-weight:700; cursor:pointer; }
+.voice-auto-read input { accent-color:#6655d8; }
+.voice-rate-label { color:#726b91; font-size:10px; font-weight:650; }
+.tutor-voice-preferences select,.voice-input-controls select {
+  min-height:32px; max-width:126px; padding:5px 8px;
+  border:1px solid #ded9f5; border-radius:8px; background:#fff; color:#514b6a; font-size:10px;
+}
+.tutor-question-actions { justify-content:space-between; margin-top:8px; }
+.voice-mic-button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; padding:0 11px; }
+.voice-mic-button.listening { border-color:#e3a8a8; background:#fff0f0; color:#b53c3c; }
+.voice-input-controls { min-width:0; }
+.voice-input-status { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin:8px 0 0; color:#788399; font-size:10px; line-height:1.5; }
+.voice-pack-button { min-height:29px; padding:0 9px; font-size:9px; }
+.voice-interim-text { margin:8px 0 0; padding:9px 10px; border-left:3px solid #7968e5; border-radius:7px; background:#f5f3ff; color:#6255a0; font-size:11px; line-height:1.5; }
+.voice-privacy-note { margin-top:7px; }
+.voice-error { margin:8px 0 0; color:#a84545; font-size:10px; line-height:1.5; }
+.tutor-speech-controls { margin-top:12px; padding-top:10px; border-top:1px solid #eceaf3; }
+.tutor-speech-controls .secondary-button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; padding:0 10px; font-size:10px; }
+.speech-state-label { color:#6b5bcb; font-size:10px; }
+.theme-dark .tutor-voice-preferences { border-color:#514a7d; background:#282443; }
+.theme-dark .voice-auto-read,.theme-dark .voice-rate-label { color:#ded7ff; }
+.theme-dark .tutor-voice-preferences select,.theme-dark .voice-input-controls select { border-color:#505b73; background:#253247; color:#e0e7f2; }
+.theme-dark .voice-mic-button.listening { border-color:#8a5358; background:#38272d; color:#ffc4bf; }
+.theme-dark .voice-interim-text { border-left-color:#a99dff; background:#282443; color:#ded7ff; }
+.theme-dark .voice-error { color:#ffaaaa; }
+.theme-dark .tutor-speech-controls { border-color:#39465a; }
+.theme-dark .speech-state-label { color:#c3b9ff; }
+@media(max-width:420px) {
+  .tutor-voice-preferences { gap:6px; }
+  .voice-auto-read { max-width:66%; }
+  .tutor-question-actions { align-items:stretch; }
+  .voice-input-controls { flex-wrap:wrap; }
+  .tutor-question-actions>.primary-button { flex:1 1 auto; }
+}

@@ -24,6 +24,8 @@ try {
 
 if (manifest.manifest_version !== 3) fail("manifest_version must be 3");
 else pass("Manifest V3");
+if (!(manifest.permissions ?? []).includes("tts")) fail("Chrome TTS permission is missing");
+else pass("Chrome TTS permission");
 
 for (const [size, relativePath] of Object.entries(manifest.icons ?? {})) {
   if (!existsSync(resolve(dist, relativePath))) fail(`extension icon ${size}px is missing: ${relativePath}`);

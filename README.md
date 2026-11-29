@@ -41,7 +41,7 @@ The current hackathon build uses the Firebase App Check debug-token flow accepte
 
 - Node.js 20.19+ or 22.12+
 - npm
-- Google Chrome desktop 139+ for Firebase AI Logic on-device inference
+- Google Chrome desktop 139+ for Firebase AI Logic on-device inference and local speech recognition
 - A Firebase project with Firebase AI Logic enabled for AI requests
 
 ## Local setup
