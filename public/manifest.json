@@ -4,6 +4,7 @@
   "name": "LearnLens AI",
   "version": "0.1.0",
   "description": "A context-aware AI learning companion for educational videos.",
+  "icons": { "128": "icons/icon128.png" },
   "permissions": [
     "sidePanel",
     "activeTab",
@@ -25,7 +26,8 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Open LearnLens AI"
+    "default_title": "Open LearnLens AI",
+    "default_icon": "icons/icon128.png"
   },
   "side_panel": {
     "default_path": "sidepanel.html"
