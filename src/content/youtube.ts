@@ -1,6 +1,6 @@
 import type { TranscriptSegment } from "../shared/types";
 import type { ExtensionMessage } from "../shared/messages";
-import { readVisibleCaptionText, readYouTubeVideoContext } from "./youtube-context";
+import { readVisibleCaptionText, readYouTubeVideoContext, shouldEmitVisibleCaption } from "./youtube-context";
 import {
   shouldAcceptCaptionForVideo,
   shouldStopCaptureAtVideoEnd,
@@ -19,7 +19,6 @@ let captionObserver: MutationObserver | null = null;
 let captionDebounceTimer: number | null = null;
 let captionPollTimer: number | null = null;
 let lastCaptionText = "";
-let lastCaptionAt = -Infinity;
 let captionSequence = 0;
 let captureVideoId = "";
 let hasCapturedCaption = false;
@@ -113,11 +112,15 @@ function publishVisibleCaption(): void {
     .map((element) => element.textContent ?? "");
   const captionContainerText = document.querySelector(".ytp-caption-window-container")?.textContent ?? "";
   const text = readVisibleCaptionText(captionSegments, captionContainerText);
-  if (!text) return;
+  if (!text) {
+    // The visible cue disappeared. A later identical phrase is a new cue.
+    lastCaptionText = "";
+    return;
+  }
+  if (!shouldEmitVisibleCaption(lastCaptionText, text)) return;
 
   const video = document.querySelector("video");
   const startSeconds = video?.currentTime ?? 0;
-  if (text === lastCaptionText && startSeconds - lastCaptionAt < 2) return;
 
   const context = readCurrentContext();
   if (!context || !shouldAcceptCaptionForVideo(isCaptionCaptureActive, captureVideoId, context.videoId)) {
@@ -126,7 +129,6 @@ function publishVisibleCaption(): void {
   }
 
   lastCaptionText = text;
-  lastCaptionAt = startSeconds;
   captionSequence += 1;
   const segment: TranscriptSegment = {
     id: `caption-${context.videoId}-${Math.round(startSeconds * 1000)}-${captionSequence}`,
@@ -186,7 +188,6 @@ function startCaptionCapture(): void {
   isCaptionCaptureActive = true;
   captureVideoId = context.videoId;
   lastCaptionText = "";
-  lastCaptionAt = -Infinity;
   captionSequence = 0;
   hasCapturedCaption = false;
 
