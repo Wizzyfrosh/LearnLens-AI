@@ -63,8 +63,8 @@ This type-checks the isolated coordinator and runs its unit tests, including HTT
 
 ## Not yet tested against live infrastructure
 
-- No Cloudflare widget or key has been created.
-- No hosted page has been deployed.
+- A Cloudflare Turnstile widget has been provisioned for the test hostname, localhost and 127.0.0.1. Its public site key is configured outside this repository; the private secret is not stored in Firebase because the test project remains on Spark.
+- The Workers subdomain exists, but no hosted page has been deployed.
 - No Firebase project parameter, secret or Functions handler has been deployed.
 - No real App Check token has been minted by this flow.
 - No Chrome extension browser test has exercised the overlay.
