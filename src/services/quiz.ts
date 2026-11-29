@@ -1,4 +1,5 @@
 import type { TranscriptSegment } from "../shared/types";
+import { isValidQuizQuestionCount, MIN_QUIZ_QUESTION_COUNT, MAX_QUIZ_QUESTION_COUNT } from "../shared/quiz-limits";
 
 export type QuizQuestionType = "multiple_choice" | "true_false" | "short_answer";
 
@@ -104,8 +105,8 @@ export function validateQuizResponse(text: string, segments: TranscriptSegment[]
     throw new Error("The AI response is missing its questions array.");
   }
 
-  if (!Number.isInteger(expectedQuestionCount) || expectedQuestionCount < 3 || expectedQuestionCount > 10) {
-    throw new Error("Choose between 3 and 10 quiz questions.");
+  if (!isValidQuizQuestionCount(expectedQuestionCount)) {
+    throw new Error("Choose between " + MIN_QUIZ_QUESTION_COUNT + " and " + MAX_QUIZ_QUESTION_COUNT + " quiz questions.");
   }
   const rawQuestions = (parsed as { questions: unknown[] }).questions;
   if (rawQuestions.length !== expectedQuestionCount) {

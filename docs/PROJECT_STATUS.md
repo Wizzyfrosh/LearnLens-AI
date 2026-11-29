@@ -1,12 +1,20 @@
 # LearnLens AI — Project Status and Continuity Checklist
 
-**Last updated:** 2026-11-28  
+**Last updated:** 2026-11-29  
 **Repository:** https://github.com/Wizzyfrosh/LearnLens-AI  
 **Branch:** main  
 **Extension version:** 0.1.0  
 **Current checkpoint:** Hackathon Submission Sprint (November 28–30, 2026). Phases 4 and 5 are complete and user-confirmed in desktop Chrome. The user has confirmed that the Firebase App Check debug token is registered for the matching Web App and that Firebase AI Logic works in the extension for AI-generated study notes and Tutor questions. The successful user test did not record its actual inference source, so Gemini Nano/on-device execution remains unverified. The latest main baseline at this audit is `957236651de501617e4c19e83b9a132af3aefdfc`; its GitHub Actions CI run `46184161152` passed typecheck, 172 unit tests, 11 Firestore Rules emulator tests, 29 Functions emulator tests, production build, extension package verification, and artifact upload. A focused release-hardening branch is in progress to enforce the requested quiz question count and correct stale release documentation. All four cloud sync gates remain false; the Turnstile POC remains isolated in draft PR #2.
 
 > Phase 4/5 behavior was manually tested by the user. Phase 6 source and emulator behavior is CI-verified only. The new Account inbox/recovery UI has not yet been manually tested in desktop Chrome, and no live Firebase or two-device sync test has been completed.
+
+## 2026-11-29 — YouTube-first scope and capture reliability update
+
+- Audio transcription is removed from the current product. The UI, Firebase audio service, tab-audio permissions, offscreen processor, WAV encoder, and related tests are being removed; the remaining transcript paths are YouTube-visible captions and manual VTT/SRT/TXT import.
+- Each automatic capture session is bound to the YouTube video ID active when the learner starts. A native media `ended` listener stops capture, the service worker persists the captured video ID, and late captions tagged for another video are rejected.
+- On YouTube SPA context changes, the last captured caption snapshot is saved under the previous video before the panel follows the new video, preserving the previous lesson in History.
+- Quiz generation now defaults to 10 questions and supports preset counts up to 30 plus custom 3–30 question amounts. The AI adapter and transcript-grounded validator enforce the same limit.
+- AI Notes now use a presentation-ready teaching structure with a short slide outline and talking points.
 
 ## 2026-11-28 — Hackathon Submission Sprint / Firebase AI Logic checkpoint
 
@@ -27,7 +35,7 @@
 
 - Inspected the latest main commit and its exact GitHub Actions run. The baseline CI passed all automated checks and uploaded the Chrome extension package listed above.
 - Confirmed from source that Tutor and quiz flows select among Firebase AI Logic's three inference modes and map the SDK-reported `inferenceSource`. `ONLY_ON_DEVICE` awaits device-model initialization; the SDK documents that unavailable on-device-only inference should fail rather than use cloud. `PREFER_ON_DEVICE` may use the cloud while the local model is not ready.
-- The supported model identifiers in the current code (`gemini-4-hydrogen` for audio transcription and `gemini-3.5-flash-lite` for Tutor/quiz cloud inference) are listed in the current Firebase AI Logic model/audio documentation. Do not change them based on guesswork.
+- The current Tutor/quiz cloud inference model identifier is `gemini-3.5-flash-lite`. Audio transcription is no longer part of the current product scope.
 - User-confirmed desktop Chrome testing covers the core Phase 4/5 behavior and working Firebase AI Logic for notes/Tutor. Actual inference source was not captured in that test. The remaining hybrid acceptance is a supported Chrome test that selects On-device only and visibly receives `ON_DEVICE`, plus a separate Prefer on-device source check.
 - Audio transcription is guarded by an unchecked-by-default consent state and blocked in On-device only mode. The side-panel Start action is disabled until the separate consent checkbox is checked.
 - The quiz validator previously accepted any output count from 3 to 10 even when the learner selected a specific count. The release-hardening branch now passes the requested count into validation and rejects mismatched AI output; a regression test covers this.
@@ -59,10 +67,10 @@
 ### Other disabled, gated, or deferred capabilities
 
 - **Production App Check for the Chrome extension:** not approved. The current AI adapter uses a debug provider. User confirmed the registered debug token works for Firebase AI Logic; that is hackathon/test configuration, not production attestation for distributing the extension.
-- **Audio transcription:** implemented as an optional cloud feature. Its consent checkbox initializes unchecked; audio is sent only after explicit user consent and the feature requires configured Firebase/App Check. It is unavailable in the `ONLY_ON_DEVICE` tutor mode because transcription is cloud-only. This is a privacy gate, not a broken feature.
+- **Audio transcription:** removed from the current YouTube-first MVP. The extension should not request tab-audio capture permissions, open an offscreen audio processor, upload audio chunks, or show audio-transcription UI.
 - **On-device inference:** code paths exist for prefer-on-device and on-device-only. User-confirmed AI Logic success does not yet establish that Gemini Nano ran locally or that `inferenceSource` was `ON_DEVICE`; record that separately when tested on supported Chrome hardware.
 - **Authentication:** email/password account flows are implemented; OAuth popup/redirect providers are deferred. Live sign-in, verification, password reset and account-switch QA must be tracked separately from AI Logic success.
-- **Automatic captions:** capture depends on captions rendered by the YouTube player; videos without accessible/rendered captions require transcript import or the separately consented cloud audio transcription path.
+- **Automatic captions:** capture depends on captions rendered by the YouTube player; videos without accessible/rendered captions require manual transcript import. A capture session ends with its YouTube media item or when its video ID changes.
 - **TikTok/Facebook adapters and Android companion:** deferred roadmap items, not part of the current Chrome hackathon critical path.
 - **Turnstile custom App Check POC:** isolated in draft PR #2 and intentionally not merged into `main` or required for the hackathon debug-token flow.
 
@@ -146,7 +154,7 @@ Cloud artifact sync is intentionally withheld because the extension's debug App 
 
 ## 5. Other roadmap boundaries
 
-- Audio transcription/App Check runtime behavior must not be described as verified unless tested separately.
+- The removed audio transcription path is not part of the release acceptance scope.
 - TikTok/Facebook adapters, the cloud sync engine, and Android companion remain future work. Firebase Auth and the initial deny-by-default Firestore Rules are implemented, but live Auth QA and the production App Check gate remain open.
 - Keep the extension version at 0.1.0 unless the user explicitly requests a version change.
 - Never commit `.env.local`, API keys, App Check secrets, or private learner data.
@@ -166,7 +174,7 @@ Cloud artifact sync is intentionally withheld because the extension's debug App 
 - Sign-in and cloud sync remain optional; signed-out learners retain full local functionality.
 - Sync is explicit opt-in, with a clear explanation of what data leaves the device.
 - Initial sync scope: notes, quiz definitions, quiz attempts, and minimal lesson metadata.
-- Transcript segments and raw audio stay local by default; raw audio is never synced.
+- Captured transcript segments stay local by default; there is no audio-capture feature in the YouTube-first MVP.
 - Firestore rules must deny by default and enforce authenticated per-user ownership.
 - Production-compatible App Check for a Chrome extension must be resolved before sync is enabled. Do not ship the debug-token provider as production attestation.
 - Account switching, offline writes, conflict handling, deletion propagation, and local/cloud data export must be designed and tested.

@@ -840,3 +840,7 @@ body:has(.shell.theme-light) { background: #f4f5f7; color: #202938; }
 .theme-dark .ai-progress { color:#c3b9ff; }
 @media(max-width:420px) { .shell{padding-left:12px;padding-right:12px}.topbar{gap:7px}.status-pill{display:none}.brand-mark-image{width:36px;height:36px}.brand-copy strong{font-size:14px}.workspace-nav{gap:2px;padding:4px}.workspace-tab{padding:8px 1px;font-size:8px}.workspace-tab svg{width:14px;height:14px} }
 @media(prefers-reduced-motion:reduce) { .workspace-tab,.theme-toggle,.account-toggle,.primary-button,.secondary-button{transition:none!important} }
+
+.custom-quiz-count { display: grid; gap: 7px; margin-top: 8px; }
+.custom-quiz-count input { width: 100%; min-height: 38px; }
+#quiz-count-hint { display: block; margin-top: 6px; }

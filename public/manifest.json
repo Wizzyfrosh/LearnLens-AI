@@ -14,8 +14,6 @@
     "sidePanel",
     "activeTab",
     "storage",
-    "tabCapture",
-    "offscreen",
     "scripting"
   ],
   "host_permissions": [

@@ -66,6 +66,22 @@ describe("lesson quiz validation and scoring", () => {
     expect(validateQuizResponse(JSON.stringify({ questions }), segments, 10)).toHaveLength(10);
   });
 
+  it("accepts a fully grounded thirty-question custom quiz", () => {
+    const questions = Array.from({ length: 30 }, (_, index) => ({
+      ...payload.questions[index % payload.questions.length],
+      id: "custom-q" + (index + 1)
+    }));
+    expect(validateQuizResponse(JSON.stringify({ questions }), segments, 30)).toHaveLength(30);
+  });
+
+  it("rejects a custom amount above thirty", () => {
+    const questions = Array.from({ length: 31 }, (_, index) => ({
+      ...payload.questions[index % payload.questions.length],
+      id: "over-limit-q" + (index + 1)
+    }));
+    expect(() => validateQuizResponse(JSON.stringify({ questions }), segments, 31)).toThrow(/between 3 and 30/i);
+  });
+
   it("matches timestamped evidence despite timestamp labels and punctuation differences", () => {
     const timestamped = structuredClone(payload);
     timestamped.questions[1].evidence = "[00:05] Chlorophyll absorbs light energy!";
@@ -119,7 +135,7 @@ describe("lesson quiz validation and scoring", () => {
     expect(() => parseShortAnswerFeedback("not json", ["q3"])).toThrow(/invalid/i);
   });
 
-  it("requires between three and ten questions and unique IDs", () => {
+  it("requires at least three questions and unique IDs", () => {
     const tooFew = { questions: payload.questions.slice(0, 2) };
     expect(() => validateQuizResponse(JSON.stringify(tooFew), segments, 3)).toThrow(/exactly 3 questions/i);
     const duplicate = structuredClone(payload);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { BookOpen, BrainCircuit, Captions, CircleHelp, FileUp, LoaderCircle, Play, Send, Sparkles, Save, Trash2, Square, Download, Search, FileText, History, Sun, Moon, CheckCircle2, XCircle, UserRound, LogIn, LogOut, Mail, ShieldCheck, RefreshCw, Copy } from "lucide-react";
-import { askLearnLens, generateQuizText, getOnDeviceModelAvailability, isAudioTranscriptionConfigured, transcribeAudioChunk } from "../services/firebase-ai";
+import { askLearnLens, generateQuizText, getOnDeviceModelAvailability } from "../services/firebase-ai";
 import type { OnDeviceModelAvailability } from "../services/firebase-ai";
 import { cleanAiText } from "../shared/ai-text";
 import { MAX_TRANSCRIPT_CHARS, parseTranscriptImport, serializeSegmentsAsVtt } from "../services/transcript";
@@ -10,7 +10,8 @@ import type { LearningNote, LearningSession, SyncCandidateCounts, SyncCategoryPr
 import { getQuizFeedbackSegments, parseShortAnswerFeedback, scoreObjectiveAnswers, validateQuizResponse } from "../services/quiz";
 import type { QuizAttempt, QuizDefinition } from "../services/quiz";
 import type { InferencePreference, TranscriptSegment, VideoContext } from "../shared/types";
-import type { AudioCaptureStatus, CaptionCaptureStatus, ExtensionMessage } from "../shared/messages";
+import type { CaptionCaptureStatus, ExtensionMessage } from "../shared/messages";
+import { DEFAULT_QUIZ_QUESTION_COUNT, isValidQuizQuestionCount, MAX_QUIZ_QUESTION_COUNT, MIN_QUIZ_QUESTION_COUNT } from "../shared/quiz-limits";
 import { createEmailPasswordAccount, getReadableAuthError, observeAuthState, refreshAuthUser, requestPasswordReset, resendVerificationEmail, signInWithEmailPassword, signOutCurrentUser } from "../services/firebase-auth";
 import type { AuthUser } from "../services/firebase-auth";
 import { SYNC_SERVER_CONSENT_READS_ENABLED, SYNC_SERVER_CONSENT_WRITES_ENABLED, getSyncSettingsStatusForFirebase, updateSyncSettingsForFirebase, withdrawSyncSettingsForFirebase } from "../services/sync-settings-client";
@@ -137,13 +138,6 @@ export default function App() {
   const [capturedSegments, setCapturedSegments] = useState<TranscriptSegment[]>([]);
   const [captureStatus, setCaptureStatus] = useState<CaptionCaptureStatus>("idle");
   const [captureMessage, setCaptureMessage] = useState("Open a YouTube lesson and turn on CC to capture its captions automatically.");
-  const [audioConsent, setAudioConsent] = useState(false);
-  const [audioCaptureStatus, setAudioCaptureStatus] = useState<AudioCaptureStatus>("idle");
-  const [audioCaptureMessage, setAudioCaptureMessage] = useState("Optional online transcription can help when captions are unavailable. Your permission is required before audio is processed.");
-  const [audioCaptureTabId, setAudioCaptureTabId] = useState<number | null>(null);
-  const audioCaptureTabIdRef = useRef<number | null>(null);
-  const audioQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const pendingAudioChunksRef = useRef(0);
   const [sessionId, setSessionId] = useState("");
   const [savedSession, setSavedSession] = useState(false);
   const [savedSessions, setSavedSessions] = useState<LearningSession[]>([]);
@@ -165,7 +159,9 @@ export default function App() {
   const [quizTopic, setQuizTopic] = useState("");
   const [quizStart, setQuizStart] = useState("0");
   const [quizEnd, setQuizEnd] = useState("");
-  const [quizQuestionCount, setQuizQuestionCount] = useState(5);
+  const [quizQuestionCount, setQuizQuestionCount] = useState(DEFAULT_QUIZ_QUESTION_COUNT);
+  const [quizQuestionCountMode, setQuizQuestionCountMode] = useState<"preset" | "custom">("preset");
+  const [customQuizQuestionCount, setCustomQuizQuestionCount] = useState("15");
   const [noteExportFormat, setNoteExportFormat] = useState<"pdf" | "doc" | "txt" | "md" | "csv">("pdf");
   const [quizGenerating, setQuizGenerating] = useState(false);
   const [activeQuiz, setActiveQuiz] = useState<QuizDefinition | null>(null);
@@ -223,7 +219,9 @@ export default function App() {
   const [syncConflictMessage, setSyncConflictMessage] = useState("");
   const activeSessionIdRef = useRef(sessionId);
   const pendingNoteDraftSessionRef = useRef<string | null>(null);
+  const latestLessonSnapshotRef = useRef({ video, capturedSegments, rawTranscript });
   activeSessionIdRef.current = sessionId;
+  latestLessonSnapshotRef.current = { video, capturedSegments, rawTranscript };
 
   useEffect(() => {
     let cancelled = false;
@@ -350,6 +348,30 @@ export default function App() {
       setError("");
 
       if (changedVideo && !initial) {
+        const previousLesson = latestLessonSnapshotRef.current;
+        if (previousLesson.video.videoId && previousLesson.capturedSegments.length > 0) {
+          const previousSegments = previousLesson.capturedSegments;
+          const allHaveTimestamps = previousSegments.every((segment) => segment.hasTimestamp);
+          const previousTranscript = allHaveTimestamps
+            ? serializeSegmentsAsVtt(previousSegments)
+            : previousSegments.map((segment) => segment.text).join("\n");
+          void saveLearningSession({
+            id: previousLesson.video.videoId,
+            videoId: previousLesson.video.videoId,
+            title: previousLesson.video.title,
+            url: previousLesson.video.url,
+            platform: "youtube",
+            transcriptText: previousTranscript,
+            transcriptFormat: allHaveTimestamps ? "vtt" : "plain-text",
+            transcriptSource: "YouTube live captions",
+            updatedAt: Date.now()
+          }).then(() => {
+            void listLearningSessions().then(setSavedSessions).catch(() => undefined);
+            setStorageNotice("The previous YouTube lesson was saved to History before switching videos.");
+          }).catch(() => {
+            setStorageNotice("The previous lesson changed, but its latest caption snapshot could not be saved. Check History for the last saved version.");
+          });
+        }
         pendingNoteDraftSessionRef.current = null;
         setNoteDraftQueued(false);
         setRawTranscript("");
@@ -359,7 +381,7 @@ export default function App() {
         setSavedSession(false);
         setStorageNotice("");
         setCaptureStatus("idle");
-        setCaptureMessage("The active lesson changed. Start learning to capture its captions.");
+        setCaptureMessage("A different YouTube video was detected. The previous capture has stopped; select Start learning to capture this video.");
       }
 
       const version = ++restoreVersion;
@@ -372,14 +394,14 @@ export default function App() {
           if (!next.videoId) setVideo({ ...emptyContext, title: saved.title || "Saved lesson", url: saved.url || "" });
           if (saved.transcriptSource === "YouTube live captions" || saved.transcriptSource === "Audio transcription") {
             const parsed = parseTranscriptImport(saved.transcriptText);
-            const sourceType = saved.transcriptSource === "Audio transcription" ? "audio-transcription" : "visible-captions";
+            const sourceType = saved.transcriptSource === "Audio transcription" ? "manual" : "visible-captions";
             setCapturedSegments(parsed.segments.map((segment) => ({ ...segment, source: sourceType })));
             setRawTranscript("");
           } else {
             setCapturedSegments([]);
             setRawTranscript(saved.transcriptText);
           }
-          setTranscriptSource(saved.transcriptSource);
+          setTranscriptSource(saved.transcriptSource === "Audio transcription" ? "Saved transcript" : saved.transcriptSource);
           setSessionId(saved.id);
           setSavedSession(true);
           setStorageNotice("Restored a lesson saved on this device.");
@@ -403,48 +425,8 @@ export default function App() {
       } else if (message.type === "LEARNLENS_CAPTURE_STATUS") {
         setCaptureStatus(message.payload.status);
         setCaptureMessage(message.payload.message);
-      } else if (message.type === "LEARNLENS_AUDIO_CAPTURE_STATUS") {
-        setAudioCaptureStatus(message.payload.status);
-        setAudioCaptureMessage(message.payload.message);
-        if (message.payload.status === "idle" || message.payload.status === "error") {
-          setAudioCaptureTabId(null);
-          audioCaptureTabIdRef.current = null;
-        }
-      } else if (message.type === "LEARNLENS_AUDIO_CHUNK") {
-        pendingAudioChunksRef.current += 1;
-        if (pendingAudioChunksRef.current > 3) {
-          setAudioCaptureStatus("error");
-          setAudioCaptureMessage("Audio transcription is slower than capture. It was stopped to prevent an unbounded queue.");
-          if (audioCaptureTabIdRef.current !== null) {
-            chrome.runtime.sendMessage({ type: "LEARNLENS_STOP_AUDIO_CAPTURE", tabId: audioCaptureTabIdRef.current } satisfies ExtensionMessage).catch(() => undefined);
-          }
-          pendingAudioChunksRef.current = 0;
-          return;
-        }
-        audioQueueRef.current = audioQueueRef.current.then(async () => {
-          const text = await transcribeAudioChunk(message.payload.dataBase64, message.payload.mimeType, message.payload.sequence);
-          if (!text) return;
-          const segment: TranscriptSegment = {
-            id: `audio-${message.payload.videoId}-${message.payload.sequence}`,
-            startSeconds: 0,
-            endSeconds: 0,
-            hasTimestamp: false,
-            text,
-            source: "audio-transcription"
-          };
-          setCapturedSegments((current) => current.some((item) => item.id === segment.id) ? current : [...current, segment]);
-          setTranscriptSource("Audio transcription");
-          setRawTranscript("");
-        }).catch((cause: unknown) => {
-          setAudioCaptureStatus("error");
-          setAudioCaptureMessage(cause instanceof Error ? cause.message : "Audio transcription failed.");
-          if (audioCaptureTabIdRef.current !== null) {
-            chrome.runtime.sendMessage({ type: "LEARNLENS_STOP_AUDIO_CAPTURE", tabId: audioCaptureTabIdRef.current } satisfies ExtensionMessage).catch(() => undefined);
-          }
-        }).finally(() => {
-          pendingAudioChunksRef.current = Math.max(0, pendingAudioChunksRef.current - 1);
-        });
       } else if (message.type === "LEARNLENS_CAPTION_SEGMENT") {
+        if (message.videoId !== latestLessonSnapshotRef.current.video.videoId) return;
         setCapturedSegments((current) => {
           if (current.some((segment) => segment.id === message.payload.id)) return current;
           return [...current, message.payload].sort((a, b) => a.startSeconds - b.startSeconds);
@@ -483,12 +465,6 @@ export default function App() {
     return () => {
       cancelled = true;
       chrome.runtime.onMessage.removeListener(onRuntimeMessage);
-      if (audioCaptureTabIdRef.current !== null) {
-        chrome.runtime.sendMessage({
-          type: "LEARNLENS_STOP_AUDIO_CAPTURE",
-          tabId: audioCaptureTabIdRef.current
-        } satisfies ExtensionMessage).catch(() => undefined);
-      }
     };
   }, []);
 
@@ -500,6 +476,8 @@ export default function App() {
     ? capturedSegments
     : importedTranscript?.segments ?? [];
   const segmentCount = segments.length;
+  const selectedQuizQuestionCount = quizQuestionCountMode === "custom" ? Number(customQuizQuestionCount) : quizQuestionCount;
+  const quizQuestionCountIsValid = isValidQuizQuestionCount(selectedQuizQuestionCount);
   const filteredNotes = notes.filter((note) => !noteSearch.trim() || `${note.title}\n${note.content}`.toLocaleLowerCase().includes(noteSearch.trim().toLocaleLowerCase()));
   const topicReviewCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -515,7 +493,7 @@ export default function App() {
 
   useEffect(() => {
     if (!noteDraftQueued) return;
-    if (captureStatus === "capturing" || captureStatus === "waiting_for_captions" || audioCaptureStatus === "capturing") return;
+    if (captureStatus === "capturing" || captureStatus === "waiting_for_captions") return;
     const timer = window.setTimeout(() => {
       const targetSessionId = pendingNoteDraftSessionRef.current;
       pendingNoteDraftSessionRef.current = null;
@@ -534,7 +512,7 @@ export default function App() {
       void generateNoteDraftForSegments(targetSessionId, targetSegments);
     }, 650);
     return () => window.clearTimeout(timer);
-  }, [noteDraftQueued, captureStatus, audioCaptureStatus, capturedSegments, rawTranscript, sessionId]);
+  }, [noteDraftQueued, captureStatus, capturedSegments, rawTranscript, sessionId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -611,7 +589,7 @@ export default function App() {
         platform: "youtube",
         transcriptText,
         transcriptFormat: allHaveTimestamps ? "vtt" : "plain-text",
-        transcriptSource: capturedSegments.some((segment) => segment.source === "audio-transcription") ? "Audio transcription" : "YouTube live captions",
+        transcriptSource: "YouTube live captions",
         updatedAt: Date.now()
       }).then(() => {
         setSessionId(video.videoId);
@@ -629,14 +607,14 @@ export default function App() {
     try {
       if (session.transcriptSource === "YouTube live captions" || session.transcriptSource === "Audio transcription") {
         const parsed = parseTranscriptImport(session.transcriptText);
-        const sourceType = session.transcriptSource === "Audio transcription" ? "audio-transcription" : "visible-captions";
+        const sourceType = session.transcriptSource === "Audio transcription" ? "manual" : "visible-captions";
         setCapturedSegments(parsed.segments.map((segment) => ({ ...segment, source: sourceType })));
         setRawTranscript("");
       } else {
         setCapturedSegments([]);
         setRawTranscript(session.transcriptText);
       }
-      setTranscriptSource(session.transcriptSource);
+      setTranscriptSource(session.transcriptSource === "Audio transcription" ? "Saved transcript" : session.transcriptSource);
       setSessionId(session.id);
       setSavedSession(true);
       setVideo(session.platform === "youtube" ? { videoId: session.videoId, title: session.title, url: session.url, platform: "youtube" } : { ...emptyContext, title: session.title || "Imported lesson", url: session.url });
@@ -651,7 +629,6 @@ export default function App() {
 
   async function startLearning() {
     try {
-      if (audioCaptureTabIdRef.current !== null) await stopAudioTranscription();
       if (!video.videoId) {
         setCaptureStatus("unsupported");
         setCaptureMessage("Open a YouTube watch page before starting lesson capture.");
@@ -696,72 +673,6 @@ export default function App() {
     setCaptureMessage("Lesson capture stopped. Captured captions remain saved on this device.");
   }
 
-
-  async function startAudioTranscription() {
-    if (!audioConsent) {
-      setAudioCaptureMessage("Please confirm your permission for online transcription of this lesson's audio.");
-      return;
-    }
-    if (preference === "only_on_device") {
-      setAudioCaptureStatus("error");
-      setAudioCaptureMessage("Audio transcription requires online processing. Choose Prefer on-device or Cloud only, then give permission to continue.");
-      return;
-    }
-    if (!isAudioTranscriptionConfigured()) {
-      setAudioCaptureStatus("error");
-      setAudioCaptureMessage("Audio transcription is currently unavailable.");
-      return;
-    }
-    if (!video.videoId) {
-      setAudioCaptureStatus("error");
-      setAudioCaptureMessage("Open a supported YouTube lesson before starting audio transcription.");
-      return;
-    }
-
-    try {
-      // Invoke tabCapture synchronously inside the learner's button click.
-      // Do not await tabs.query or send a worker message before this call:
-      // Chrome requires the stream request to retain the initiating gesture.
-      const streamIdPromise = chrome.tabCapture.getMediaStreamId();
-      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      if (tab?.id === undefined) throw new Error("Could not identify the active lesson tab.");
-      const streamId = await streamIdPromise;
-      if (!streamId) throw new Error("Chrome did not provide an audio stream ID for this lesson.");
-      setCapturedSegments([]);
-      setRawTranscript("");
-      setSavedSession(false);
-      setStorageNotice("");
-      setAudioCaptureStatus("idle");
-      setAudioCaptureMessage("Initializing the audio processor...");
-      const response = await chrome.runtime.sendMessage({
-        type: "LEARNLENS_START_AUDIO_CAPTURE",
-        tabId: tab.id,
-        videoId: video.videoId,
-        streamId
-      } satisfies ExtensionMessage) as { ok?: boolean; error?: string } | undefined;
-      if (!response?.ok) throw new Error(response?.error || "Chrome did not confirm that audio capture started.");
-      setAudioCaptureTabId(tab.id);
-      audioCaptureTabIdRef.current = tab.id;
-    } catch (cause) {
-      setAudioCaptureStatus("error");
-      setAudioCaptureMessage(cause instanceof Error ? cause.message : "Could not start audio transcription.");
-      setAudioCaptureTabId(null);
-      audioCaptureTabIdRef.current = null;
-    }
-  }
-
-  async function stopAudioTranscription() {
-    if (audioCaptureTabId !== null) {
-      await chrome.runtime.sendMessage({
-        type: "LEARNLENS_STOP_AUDIO_CAPTURE",
-        tabId: audioCaptureTabId
-      } satisfies ExtensionMessage).catch(() => undefined);
-    }
-    setAudioCaptureStatus("idle");
-    setAudioCaptureMessage("Audio transcription stopped. Raw audio chunks are not retained.");
-    setAudioCaptureTabId(null);
-    audioCaptureTabIdRef.current = null;
-  }
 
   async function submitAuthForm(event: FormEvent) {
     event.preventDefault();
@@ -1233,7 +1144,7 @@ export default function App() {
           platform: "youtube",
           transcriptText,
           transcriptFormat: allHaveTimestamps ? "vtt" : "plain-text",
-          transcriptSource: targetSegments.some((segment) => segment.source === "audio-transcription") ? "Audio transcription" : "YouTube live captions",
+          transcriptSource: "YouTube live captions",
           updatedAt: Date.now()
         });
         if (activeSessionIdRef.current !== targetSessionId) return;
@@ -1242,7 +1153,7 @@ export default function App() {
         void listLearningSessions().then(setSavedSessions).catch(() => undefined);
       }
       const draft = await askLearnLens(
-        "Create polished, exam-ready study notes for this lesson. Treat the lesson as the foundation, not as text to copy or reproduce line by line. Explain the important ideas in your own words, add accurate background knowledge and insight that makes difficult ideas easier to understand, and include clear real-world examples, analogies, formulas, or step-by-step processes when genuinely helpful. Keep lesson-specific claims accurate and do not present added background as something explicitly taught. Do not mention transcripts, source text, the video, or AI. Start with a concise title, then use clear section headings, short paragraphs, and simple dash bullets only where useful. End with a brief recap and key terms when appropriate. Output clean plain text only: no # headings, asterisks for emphasis, Markdown tables, code fences, or decorative symbols. Preserve important details, remove repetition and filler, and do not invent specifics.\n\nLesson: " + video.title,
+        "Create professional, presentation-ready teaching notes from this lesson. Use the lesson as the foundation, explain ideas in your own words, and add accurate background insight, analogies, practical applications, or worked examples where they improve understanding. Do not repeat lesson wording line by line and never mention the transcript, source text, video, or AI. Organize the material as a clear presentation flow: an opening overview, logically ordered section titles, concise talking points, definitions and examples, practical significance, key takeaways, and a short closing summary. Use short paragraphs and simple dash bullets. Where appropriate, finish with a 5–7 item presentation outline; each item should have a clear slide title and two to four concise talking points. Do not invent facts, statistics, quotations, or lesson-specific details. Keep helpful background context accurate and distinct from claims directly taught. Output clean plain text only: no # headings, decorative asterisks, Markdown tables, code fences, or emojis. Remove filler and repetition.\n\nLesson: " + video.title,
         targetSegments,
         preference,
         setProgress
@@ -1287,7 +1198,7 @@ export default function App() {
       return;
     }
     const targetSessionId = sessionId;
-    if (captureStatus === "capturing" || captureStatus === "waiting_for_captions" || audioCaptureStatus === "capturing") {
+    if (captureStatus === "capturing" || captureStatus === "waiting_for_captions") {
       pendingNoteDraftSessionRef.current = targetSessionId;
       setNoteDraftQueued(true);
       setArtifactMessage("Notes are queued. Keep the lesson capture running, then select Stop capture; LearnLens will draft from the complete transcript.");
@@ -1503,6 +1414,10 @@ export default function App() {
   }
 
   async function generateLessonQuiz() {
+    if (!quizQuestionCountIsValid) {
+      setQuizMessage("Choose between " + MIN_QUIZ_QUESTION_COUNT + " and " + MAX_QUIZ_QUESTION_COUNT + " whole questions.");
+      return;
+    }
     if (!savedSession || !sessionId || !segments.length) {
       setQuizMessage("Save a lesson with transcript content before generating a quiz.");
       return;
@@ -1542,7 +1457,7 @@ export default function App() {
     setQuizMessage("Creating and checking your lesson questions...");
     setQuizResult(null);
     try {
-      let generated = await generateQuizText(quizSegments, preference, quizQuestionCount, setProgress, focusInstruction);
+      let generated = await generateQuizText(quizSegments, preference, selectedQuizQuestionCount, setProgress, focusInstruction);
       if (activeSessionIdRef.current !== targetSessionId) return;
       if (preference === "only_on_device") void getOnDeviceModelAvailability().then(setDeviceModelAvailability);
       let questions: ReturnType<typeof validateQuizResponse> | null = null;
@@ -1554,19 +1469,19 @@ export default function App() {
           generated = await generateQuizText(
             quizSegments,
             preference,
-            quizQuestionCount,
+            selectedQuizQuestionCount,
             setProgress,
             [
               focusInstruction,
               "The previous response did not meet the lesson evidence check: " + reason,
               "Correct the reported question. Do not merely change its explanation. Every multiple_choice and short_answer correctAnswer must be copied as an exact contiguous phrase from the lesson transcript, preserving the original word order. For multiple_choice, the matching correct option must use that same verbatim phrase. Do not use synonyms, inferred conclusions, or outside facts as answer keys.",
-              "Keep every question type valid, include all three question types, return exactly " + quizQuestionCount + " distinct questions, and return complete JSON only."
+              "Keep every question type valid, include all three question types, return exactly " + selectedQuizQuestionCount + " distinct questions, and return complete JSON only."
             ].filter(Boolean).join("\n")
           );
           if (activeSessionIdRef.current !== targetSessionId) return;
         }
         try {
-          questions = validateQuizResponse(generated.text, quizSegments, quizQuestionCount);
+          questions = validateQuizResponse(generated.text, quizSegments, selectedQuizQuestionCount);
           validationError = null;
           break;
         } catch (cause) {
@@ -1927,7 +1842,7 @@ export default function App() {
                         <strong>Review your cloud-sync consent</strong>
                         <p>
                           Enabling cloud sync will allow the selected learning records to be stored under this verified account on LearnLens cloud services.
-                          Only the categories below are synchronized. Full transcript text and the complete captured caption stream are excluded. Audio is also excluded from sync; the separate audio-transcription feature has its own explicit capture consent and may send selected tab audio to Firebase for transcription. If Quiz definitions are selected, short transcript evidence excerpts attached to quiz questions are included.
+                          Only the categories below are synchronized. Full transcript text and the complete captured caption stream are excluded. If Quiz definitions are selected, short transcript evidence excerpts attached to quiz questions are included.
                         </p>
                         <div className="sync-consent-scope">
                           <span>Categories selected for cloud storage</span>
@@ -1946,7 +1861,7 @@ export default function App() {
                             checked={syncConsentAcknowledged}
                             onChange={(event) => setSyncConsentAcknowledged(event.target.checked)}
                           />
-                          <span>I understand the selected categories may be stored in my LearnLens account, including short quiz evidence excerpts when Quizzes are selected. Full transcripts, the complete caption stream, and audio are excluded from sync. Audio transcription remains a separate feature with its own explicit consent.</span>
+                          <span>I understand the selected categories may be stored in my LearnLens account, including short quiz evidence excerpts when Quizzes are selected. Full transcripts and the complete caption stream are excluded from sync.</span>
                         </label>
                         <div className="account-sync-review-actions">
                           <button className="secondary-button" type="button" onClick={() => { setSyncConsentReviewOpen(false); setSyncConsentAcknowledged(false); }} disabled={syncConsentSaving}>Cancel</button>
@@ -2266,35 +2181,9 @@ export default function App() {
         </div>
 
 
-        <div className="capture-card audio-capture-card">
-          <div className="capture-card-heading">
-            <div>
-              <strong>Audio transcription</strong>
-              <small>{audioCaptureStatus === "capturing" ? "Transcribing lesson audio" : audioCaptureStatus === "error" ? "Audio transcription unavailable" : "Optional fallback when captions are unavailable"}</small>
-            </div>
-            <span className={"capture-indicator " + (audioCaptureStatus === "capturing" ? "active" : "")} />
-          </div>
-          <p>{audioCaptureMessage}</p>
-          <small className="helper-text">Optional online transcription can help when lesson captions are unavailable. It requires your permission.</small>
-          <label className="helper-text audio-consent">
-            <input type="checkbox" checked={audioConsent} onChange={(event) => setAudioConsent(event.target.checked)} />
-            I agree to send this lesson's audio for online transcription. Audio clips are processed temporarily and are not saved as files.
-          </label>
-          {audioCaptureStatus === "capturing" ? (
-            <button className="capture-button stop" type="button" onClick={() => void stopAudioTranscription()}>
-              <Square size={14} /> Stop audio transcription
-            </button>
-          ) : (
-            <button className="capture-button" type="button" onClick={() => void startAudioTranscription()} disabled={!video.videoId || !audioConsent}>
-              <Play size={14} /> Start audio transcription
-            </button>
-          )}
-          {!isAudioTranscriptionConfigured() && <small className="helper-text">Audio transcription is currently unavailable.</small>}
-        </div>
-
         {isLiveTranscript && (
           <div className="transcript-status">
-            <div className="inline-success"><BookOpen size={14} />{segmentCount} {capturedSegments.some((segment) => segment.source === "audio-transcription") ? "transcribed audio segments" : "live caption segments"} · saved automatically on this device</div>
+            <div className="inline-success"><BookOpen size={14} />{segmentCount} live caption segments · saved automatically on this device</div>
             <div className="transcript-preview">
               <strong>Captured lesson</strong>
               {segments.slice(-8).map((segment) => (
@@ -2496,14 +2385,36 @@ export default function App() {
                 </div>
               )}
               <label className="field-label" htmlFor="quiz-count">Number of questions</label>
-              <select id="quiz-count" value={quizQuestionCount} onChange={(event) => setQuizQuestionCount(Number(event.target.value))}>
+              <select
+                id="quiz-count"
+                value={quizQuestionCountMode === "custom" ? "custom" : quizQuestionCount}
+                onChange={(event) => {
+                  if (event.target.value === "custom") setQuizQuestionCountMode("custom");
+                  else {
+                    setQuizQuestionCountMode("preset");
+                    setQuizQuestionCount(Number(event.target.value));
+                  }
+                }}
+              >
                 <option value={3}>3 questions</option>
                 <option value={5}>5 questions</option>
-                <option value={8}>8 questions</option>
-                <option value={10}>10 questions</option>
+                <option value={10}>10 questions (recommended)</option>
+                <option value={15}>15 questions</option>
+                <option value={20}>20 questions</option>
+                <option value={30}>30 questions</option>
+                <option value="custom">Custom amount</option>
               </select>
+              {quizQuestionCountMode === "custom" && (
+                <label className="field-label custom-quiz-count" htmlFor="custom-quiz-count">
+                  Custom question amount
+                  <input id="custom-quiz-count" type="number" inputMode="numeric" min={MIN_QUIZ_QUESTION_COUNT} max={MAX_QUIZ_QUESTION_COUNT} step={1} value={customQuizQuestionCount} onChange={(event) => setCustomQuizQuestionCount(event.target.value)} aria-describedby="quiz-count-hint" />
+                </label>
+              )}
+              <small id="quiz-count-hint" className={quizQuestionCountIsValid ? "helper-text" : "error-box"}>
+                Choose {MIN_QUIZ_QUESTION_COUNT}–{MAX_QUIZ_QUESTION_COUNT} whole questions. Larger quizzes take longer to generate and are validated against the lesson.
+              </small>
               <p className="quiz-transcript-status">{segmentCount ? segmentCount + " lesson sections available for this quiz." : "No lesson content is available yet. Start capture or import lesson captions in the Lesson tab."}</p>
-              <button className="primary-button quiz-generate" type="button" onClick={() => void generateLessonQuiz()} disabled={quizGenerating || !segmentCount}>
+              <button className="primary-button quiz-generate" type="button" onClick={() => void generateLessonQuiz()} disabled={quizGenerating || !segmentCount || !quizQuestionCountIsValid}>
                 {quizGenerating ? <LoaderCircle className="spin" size={14} /> : <Sparkles size={14} />}
                 {quizGenerating ? "Generating quiz..." : "Generate quiz"}
               </button>
@@ -2677,7 +2588,7 @@ export default function App() {
         {answer && <article className="answer-card" aria-live="polite"><div className="answer-meta">LEARNLENS RESPONSE <span>{busy ? "GENERATING" : source === "ON_DEVICE" ? "ON DEVICE" : source === "IN_CLOUD" ? "CLOUD" : "SOURCE UNKNOWN"}</span></div><div className="ai-response-content">{renderAiResponse(answer)}</div></article>}
       </section>}
 
-      <footer>Your lessons, notes, and quizzes stay on this device. Optional online audio transcription starts only after you give permission.</footer>
+      <footer>Your lessons, notes, and quizzes stay on this device.</footer>
     </main>
   );
 }
