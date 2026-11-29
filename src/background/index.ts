@@ -215,14 +215,24 @@ function configureSidePanelAction(): void {
 chrome.runtime.onInstalled.addListener(configureSidePanelAction);
 configureSidePanelAction();
 
+function isMicrophonePermissionTabUrl(url: string | undefined): boolean {
+  return Boolean(url && url.startsWith(chrome.runtime.getURL("microphone-permission.html")));
+}
+
 chrome.tabs.onActivated.addListener(({ tabId }) => {
-  if (captionCaptureTabId !== null && captionCaptureTabId !== tabId) {
-    void stopCaptionCapture(captionCaptureTabId, "Capture paused because you switched to another tab.");
-  }
-  void syncActiveTabContext(tabId);
+  // The temporary permission page is part of the active Tutor interaction.
+  // Do not switch lesson context or stop a YouTube capture just because it opens.
+  void captionStateReady.then(() => chrome.tabs.get(tabId)).then((tab) => {
+    if (isMicrophonePermissionTabUrl(tab.url)) return;
+    if (captionCaptureTabId !== null && captionCaptureTabId !== tabId) {
+      void stopCaptionCapture(captionCaptureTabId, "Capture paused because you switched to another tab.");
+    }
+    void syncActiveTabContext(tabId);
+  }).catch(() => undefined);
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (isMicrophonePermissionTabUrl(changeInfo.url ?? tab.url)) return;
   if (changeInfo.url) {
     void captionStateReady.then(() => {
       const nextVideoId = videoIdFromUrl(changeInfo.url) ?? "";
@@ -250,6 +260,8 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.windows.onFocusChanged.addListener((windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) return;
   void chrome.tabs.query({ active: true, windowId }).then(([tab]) => {
-    if (tab?.id !== undefined) void syncActiveTabContext(tab.id);
+    if (tab?.id !== undefined && !isMicrophonePermissionTabUrl(tab.url)) {
+      void syncActiveTabContext(tab.id);
+    }
   }).catch(() => undefined);
 });
