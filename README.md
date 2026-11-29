@@ -1,5 +1,7 @@
 # LearnLens AI
 
+<p align="center"><img src="public/icons/icon128.png" alt="LearnLens AI logo" width="112" /></p>
+
 **Watch. Understand. Remember. Apply.**
 
 LearnLens AI is a context-aware learning companion for educational videos. It connects a video to its accessible transcript, then helps learners ask grounded questions and understand concepts with timestamp-aware answers.

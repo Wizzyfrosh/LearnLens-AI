@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { BookOpen, BrainCircuit, Captions, CircleHelp, FileUp, LoaderCircle, Play, Send, Sparkles, Save, Trash2, Square, Download, Search, FileText, History, Sun, Moon, CheckCircle2, XCircle, UserRound, LogIn, LogOut, Mail, ShieldCheck, RefreshCw, Copy } from "lucide-react";
-import { askLearnLens, generateQuizText, isAudioTranscriptionConfigured, transcribeAudioChunk } from "../services/firebase-ai";
+import { askLearnLens, generateQuizText, getOnDeviceModelAvailability, isAudioTranscriptionConfigured, transcribeAudioChunk } from "../services/firebase-ai";
+import type { OnDeviceModelAvailability } from "../services/firebase-ai";
+import { cleanAiText } from "../shared/ai-text";
 import { MAX_TRANSCRIPT_CHARS, parseTranscriptImport, serializeSegmentsAsVtt } from "../services/transcript";
 import { deleteLearningSession, deleteLearningNote, getLatestSavedSession, getLatestSessionForVideo, listLearningNotes, listLearningSessions, listQuizzes, listQuizAttempts, saveLearningNote, saveLearningSession, saveQuiz, saveQuizAttempt, getLocalSyncCandidateCounts, getLocalSyncPreferences, saveLocalSyncPreferences, getLocalSyncClaimCandidates, claimSelectedLocalSyncRecords, listSyncConflicts, resolveSyncConflict, exportSyncConflictSnapshot, restoreSyncConflictAsLocalCopy, listRemoteSyncArtifacts, restoreRemoteSyncArtifactAsLocalCopy } from "../services/session-store";
 import type { LearningNote, LearningSession, SyncCandidateCounts, SyncCategoryPreferences, SyncClaimResult, SyncClaimCandidate, SyncConflictRecord, SyncConflictResolution, SyncPreparedPayload, SyncRemoteArtifactRecord } from "../services/session-store";
@@ -35,6 +37,32 @@ function stripLessonTimestamps(value: string): string {
     .replace(/^\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:[-–—|]\s*)?/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+function renderAiResponse(value: string) {
+  const blocks = cleanAiText(value).split(/\n\s*\n/).map((block) => block.trim()).filter(Boolean);
+  return blocks.map((block, index) => {
+    const lines = block.split("\n").map((line) => line.trim()).filter(Boolean);
+    const isList = lines.length > 0 && lines.every((line) => /^(?:•|[-–])\s+/.test(line) || /^\d+[.)]\s+/.test(line));
+    if (isList) {
+      const numbered = lines.every((line) => /^\d+[.)]\s+/.test(line));
+      const items = lines.map((line) => line.replace(/^(?:•|[-–]|\d+[.)])\s+/, ""));
+      return numbered
+        ? <ol className="ai-response-list" key={index}>{items.map((item, itemIndex) => <li key={itemIndex}>{item}</li>)}</ol>
+        : <ul className="ai-response-list" key={index}>{items.map((item, itemIndex) => <li key={itemIndex}>{item}</li>)}</ul>;
+    }
+    if (lines.length === 1 && lines[0].length <= 72 && !/[.!?]$/.test(lines[0])) return <h3 className="ai-response-heading" key={index}>{lines[0].replace(/:$/, "")}</h3>;
+    return <p className="ai-response-paragraph" key={index}>{lines.join(" ")}</p>;
+  });
+}
+
+function getFriendlyAiError(cause: unknown, preference: InferencePreference): string {
+  const message = cause instanceof Error ? cause.message : String(cause);
+  if (preference === "only_on_device") {
+    if (/stopped reporting download progress|did not finish within two minutes/i.test(message)) return message;
+    return "On-device AI could not complete this request. Check that the local model is available in Chrome, then try again. Your content was not sent to the cloud.";
+  }
+  return message || "The AI request could not be completed. Please try again.";
 }
 
 function formatLessonTime(seconds: number): string {
@@ -100,8 +128,8 @@ export default function App() {
   const overlayMode = new URLSearchParams(window.location.search).get("overlay") === "1";
   const [activeTab, setActiveTab] = useState<"lesson" | "notes" | "quiz" | "tutor" | "history" | "account">(new URLSearchParams(window.location.search).get("workspace") === "quiz" ? "quiz" : "lesson");
   const [theme, setTheme] = useState<"dark" | "light">(() => {
-    try { return window.localStorage.getItem("learnlens-theme") === "light" ? "light" : "dark"; }
-    catch { return "dark"; }
+    try { return window.localStorage.getItem("learnlens-theme") === "dark" ? "dark" : "light"; }
+    catch { return "light"; }
   });
   const [video, setVideo] = useState<VideoContext>(emptyContext);
   const [rawTranscript, setRawTranscript] = useState("");
@@ -111,7 +139,7 @@ export default function App() {
   const [captureMessage, setCaptureMessage] = useState("Open a YouTube lesson and turn on CC to capture its captions automatically.");
   const [audioConsent, setAudioConsent] = useState(false);
   const [audioCaptureStatus, setAudioCaptureStatus] = useState<AudioCaptureStatus>("idle");
-  const [audioCaptureMessage, setAudioCaptureMessage] = useState("Audio transcription is optional and sends lesson audio to Firebase for transcription.");
+  const [audioCaptureMessage, setAudioCaptureMessage] = useState("Optional online transcription can help when captions are unavailable. Your permission is required before audio is processed.");
   const [audioCaptureTabId, setAudioCaptureTabId] = useState<number | null>(null);
   const audioCaptureTabIdRef = useRef<number | null>(null);
   const audioQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -151,6 +179,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
+  const [deviceModelAvailability, setDeviceModelAvailability] = useState<OnDeviceModelAvailability | "checking">("checking");
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authUnavailableMessage, setAuthUnavailableMessage] = useState("");
@@ -195,6 +224,14 @@ export default function App() {
   const activeSessionIdRef = useRef(sessionId);
   const pendingNoteDraftSessionRef = useRef<string | null>(null);
   activeSessionIdRef.current = sessionId;
+
+  useEffect(() => {
+    let cancelled = false;
+    void getOnDeviceModelAvailability().then((availability) => {
+      if (!cancelled) setDeviceModelAvailability(availability);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     let unsubscribe: (() => void) | null = null;
@@ -662,17 +699,17 @@ export default function App() {
 
   async function startAudioTranscription() {
     if (!audioConsent) {
-      setAudioCaptureMessage("Please confirm that you understand lesson audio will be sent to Firebase for transcription.");
+      setAudioCaptureMessage("Please confirm your permission for online transcription of this lesson's audio.");
       return;
     }
     if (preference === "only_on_device") {
       setAudioCaptureStatus("error");
-      setAudioCaptureMessage("Audio transcription currently requires Firebase cloud processing. Change the tutor preference from On-device only and separately consent before starting.");
+      setAudioCaptureMessage("Audio transcription requires online processing. Choose Prefer on-device or Cloud only, then give permission to continue.");
       return;
     }
     if (!isAudioTranscriptionConfigured()) {
       setAudioCaptureStatus("error");
-      setAudioCaptureMessage("Audio transcription is not configured in this build. Firebase settings and App Check debug mode must be configured before audio can be uploaded.");
+      setAudioCaptureMessage("Audio transcription is currently unavailable.");
       return;
     }
     if (!video.videoId) {
@@ -798,7 +835,7 @@ export default function App() {
     try {
       const refreshed = await refreshAuthUser(authUser);
       setAuthUser(refreshed);
-      setAuthMessage(refreshed.emailVerified ? "Email verified successfully." : "Firebase still reports this email as unverified. Open the verification link, then check again.");
+      setAuthMessage(refreshed.emailVerified ? "Email verified successfully." : "Your email is not verified yet. Open the verification link, then check again.");
     } catch (cause) {
       setAuthError(getReadableAuthError(cause));
     } finally {
@@ -816,7 +853,7 @@ export default function App() {
     setAuthBusy(true);
     try {
       await requestPasswordReset(authEmail.trim());
-      setAuthMessage("If an account exists for this email, Firebase will send a password reset link.");
+      setAuthMessage("If an account exists for this email, you will receive a password reset link.");
     } catch (cause) {
       setAuthError(getReadableAuthError(cause));
     } finally {
@@ -1117,11 +1154,12 @@ export default function App() {
     setAnswer("");
     setSource("");
     try {
-      const reply = await askLearnLens(question.trim(), segments, preference, setProgress);
+      const reply = await askLearnLens(question.trim(), segments, preference, setProgress, setAnswer);
+      if (preference === "only_on_device") void getOnDeviceModelAvailability().then(setDeviceModelAvailability);
       setAnswer(reply.text);
       setSource(reply.inferenceSource);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The tutor request failed.");
+      setError(getFriendlyAiError(cause, preference));
     } finally {
       setBusy(false);
       setProgress(null);
@@ -1180,7 +1218,7 @@ export default function App() {
       return;
     }
     setDraftingNote(true);
-    setArtifactMessage("Generating study notes from " + targetSegments.length + " transcript segments...");
+    setArtifactMessage("Generating study notes from " + targetSegments.length + " lesson sections...");
     try {
       if (!savedSession && video.videoId && targetSessionId === video.videoId) {
         const allHaveTimestamps = targetSegments.every((segment) => segment.hasTimestamp);
@@ -1204,13 +1242,14 @@ export default function App() {
         void listLearningSessions().then(setSavedSessions).catch(() => undefined);
       }
       const draft = await askLearnLens(
-        "Write natural, professional study notes from this lesson. Write like a clear human educator, not like a transcript summary or an AI report. Use a concise descriptive title first, then well-organized sections with plain-language explanations, important concepts, and useful examples only when the lesson supports them. Finish with a short recap when appropriate. Preserve meaning, remove repetition and filler, and use only information supported by the lesson. Never include video timestamps, cue labels, or transcript markers. Do not invent facts.\n\nLesson: " + video.title,
+        "Create polished, exam-ready study notes for this lesson. Treat the lesson as the foundation, not as text to copy or reproduce line by line. Explain the important ideas in your own words, add accurate background knowledge and insight that makes difficult ideas easier to understand, and include clear real-world examples, analogies, formulas, or step-by-step processes when genuinely helpful. Keep lesson-specific claims accurate and do not present added background as something explicitly taught. Do not mention transcripts, source text, the video, or AI. Start with a concise title, then use clear section headings, short paragraphs, and simple dash bullets only where useful. End with a brief recap and key terms when appropriate. Output clean plain text only: no # headings, asterisks for emphasis, Markdown tables, code fences, or decorative symbols. Preserve important details, remove repetition and filler, and do not invent specifics.\n\nLesson: " + video.title,
         targetSegments,
         preference,
         setProgress
       );
       if (activeSessionIdRef.current !== targetSessionId) return;
-      const cleanedContent = stripLessonTimestamps(draft.text);
+      if (preference === "only_on_device") void getOnDeviceModelAvailability().then(setDeviceModelAvailability);
+      const cleanedContent = cleanAiText(stripLessonTimestamps(draft.text));
       const lines = cleanedContent.split("\n");
       const firstLine = lines.find((line) => line.trim())?.replace(/^#+\s*/, "").trim();
       const title = firstLine || "Study notes";
@@ -1228,14 +1267,14 @@ export default function App() {
       if (activeSessionIdRef.current !== targetSessionId) return;
       setNotes((current) => [note, ...current.filter((item) => item.id !== note.id)].sort((a, b) => b.updatedAt - a.updatedAt));
       setNoteTitle(note.title);
-      setNoteContent(note.content);
+      setNoteContent(cleanAiText(note.content));
       setSelectedNoteId(note.id);
       setNoteDraftId(note.id);
       setEditingNoteId(note.id);
       setNoteSaveStatus("saved");
       setArtifactMessage("AI study notes generated and saved automatically. You can edit, reopen, or export this note anytime.");
     } catch (cause) {
-      setArtifactMessage("Note drafting failed: " + (cause instanceof Error ? cause.message : "Could not generate a note draft."));
+      setArtifactMessage("Note drafting failed: " + getFriendlyAiError(cause, preference));
     } finally {
       setDraftingNote(false);
       setProgress(null);
@@ -1330,7 +1369,7 @@ export default function App() {
       setEditingNoteId(note.id);
       setNoteDraftId(note.id);
       setNoteTitle(note.title);
-      setNoteContent(note.content);
+      setNoteContent(cleanAiText(note.content));
       setNoteSaveStatus("saved");
       setArtifactMessage("");
     } catch (cause) {
@@ -1500,17 +1539,18 @@ export default function App() {
       focusInstruction = "Only create questions from the selected lesson range " + scopeLabel + ".";
     }
     setQuizGenerating(true);
-    setQuizMessage("Generating and validating questions against the lesson transcript...");
+    setQuizMessage("Creating and checking your lesson questions...");
     setQuizResult(null);
     try {
       let generated = await generateQuizText(quizSegments, preference, quizQuestionCount, setProgress, focusInstruction);
       if (activeSessionIdRef.current !== targetSessionId) return;
+      if (preference === "only_on_device") void getOnDeviceModelAvailability().then(setDeviceModelAvailability);
       let questions: ReturnType<typeof validateQuizResponse> | null = null;
       let validationError: unknown = null;
       for (let attempt = 0; attempt < 3; attempt += 1) {
         if (attempt > 0) {
           const reason = validationError instanceof Error ? validationError.message : "The previous response did not match the quiz schema.";
-          setQuizMessage("The AI quiz needs a transcript-grounding correction. Regenerating the full quiz (attempt " + (attempt + 1) + " of 3)...");
+          setQuizMessage("The quiz needs a lesson-content correction. Regenerating (attempt " + (attempt + 1) + " of 3)...");
           generated = await generateQuizText(
             quizSegments,
             preference,
@@ -1518,7 +1558,7 @@ export default function App() {
             setProgress,
             [
               focusInstruction,
-              "The previous response was rejected by strict transcript validation: " + reason,
+              "The previous response did not meet the lesson evidence check: " + reason,
               "Correct the reported question. Do not merely change its explanation. Every multiple_choice and short_answer correctAnswer must be copied as an exact contiguous phrase from the lesson transcript, preserving the original word order. For multiple_choice, the matching correct option must use that same verbatim phrase. Do not use synonyms, inferred conclusions, or outside facts as answer keys.",
               "Keep every question type valid, include all three question types, return exactly " + quizQuestionCount + " distinct questions, and return complete JSON only."
             ].filter(Boolean).join("\n")
@@ -1554,7 +1594,7 @@ export default function App() {
       setQuizAnswers({});
       setQuizMessage("Quiz generated and saved on this device using " + (generated.inferenceSource === "ON_DEVICE" ? "on-device" : generated.inferenceSource === "IN_CLOUD" ? "cloud" : "unknown-source") + " inference. Review the questions and submit when ready.");
     } catch (cause) {
-      setQuizMessage("Quiz generation failed: " + (cause instanceof Error ? cause.message : "Could not generate a valid quiz. Try again."));
+      setQuizMessage("Quiz generation failed: " + getFriendlyAiError(cause, preference));
     } finally {
       setQuizGenerating(false);
       setProgress(null);
@@ -1633,9 +1673,17 @@ export default function App() {
   return (
     <main className={(overlayMode ? "shell overlay-shell" : "shell") + (theme === "light" ? " theme-light" : " theme-dark")}>
       <header className="topbar">
-        <div className="brand-mark"><BrainCircuit size={21} /></div>
-        <div><strong>LearnLens</strong><span>AI LEARNING COMPANION</span></div>
-        {overlayMode ? <button className="overlay-close" type="button" onClick={() => window.parent.postMessage({ type: "LEARNLENS_CLOSE_OVERLAY" }, "*")} aria-label="Close full-screen quiz">Close <span>×</span></button> : <><div className="status-pill"><i /> Workspace</div><button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>{theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button></>}
+        <img className="brand-mark-image" src="/icons/icon128.png" alt="LearnLens AI logo" />
+        <div className="brand-copy"><strong>LearnLens AI</strong><span>YOUR LEARNING SPACE</span></div>
+        {overlayMode ? (
+          <button className="overlay-close" type="button" onClick={() => window.parent.postMessage({ type: "LEARNLENS_CLOSE_OVERLAY" }, "*")} aria-label="Close full-screen quiz">Close <span>×</span></button>
+        ) : (
+          <>
+            <div className="status-pill"><i /> Workspace</div>
+            <button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>{theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button>
+            <button className={activeTab === "account" ? "account-toggle active" : "account-toggle"} type="button" onClick={() => setActiveTab((current) => current === "account" ? "lesson" : "account")} aria-label="Account" aria-pressed={activeTab === "account"} title="Account"><UserRound size={15} /></button>
+          </>
+        )}
       </header>
 
       <section className="video-card">
@@ -1647,7 +1695,7 @@ export default function App() {
 
       <nav className="workspace-nav" aria-label="Learning workspace">
         {([
-          ["lesson", "Lesson", Captions], ["notes", "Notes", FileText], ["quiz", "Quiz", BrainCircuit], ["tutor", "Tutor", Sparkles], ["history", "History", History], ["account", "Account", UserRound]
+          ["lesson", "Lesson", Captions], ["notes", "Notes", FileText], ["quiz", "Quiz", BrainCircuit], ["tutor", "Tutor", Sparkles], ["history", "History", History]
         ] as const).map(([tab, label, Icon]) => (
           <button key={tab} type="button" className={activeTab === tab ? "workspace-tab active" : "workspace-tab"} onClick={() => setActiveTab(tab)} aria-current={activeTab === tab ? "page" : undefined}>
             <Icon size={14} /><span>{label}</span>
@@ -1679,13 +1727,13 @@ export default function App() {
               <div><UserRound size={17} /><h2>Account</h2></div>
               <span>{authReady ? (authUser ? "ACCOUNT ACTIVE" : "OPTIONAL") : "CHECKING SESSION"}</span>
             </div>
-            <p className="account-intro">Sign in is optional. You can capture lessons, create notes, and take quizzes without an account.</p>
+            <p className="account-intro">Sign in to manage your account. Your learning workspace remains available without signing in.</p>
             {!authReady ? (
               <div className="account-card"><LoaderCircle className="spin" size={16} /><span>Checking your account session…</span></div>
             ) : authUnavailableMessage ? (
               <div className="account-card account-warning">
                 <ShieldCheck size={18} />
-                <div><strong>Account service unavailable</strong><p>{authUnavailableMessage}</p></div>
+                <div><strong>Account temporarily unavailable</strong><p>Please try again later. Your saved learning content remains on this device.</p></div>
               </div>
             ) : authUser ? (
               <div className="account-card">
@@ -1696,7 +1744,7 @@ export default function App() {
                 {!authUser.emailVerified && (
                   <div className="account-warning">
                     <Mail size={16} />
-                    <div><strong>Verify your email</strong><p>Cloud features will require a verified email. Open the link Firebase sent to your inbox, then check verification here.</p></div>
+                    <div><strong>Verify your email</strong><p>Open the verification link sent to your inbox, then check your status here.</p></div>
                   </div>
                 )}
                 {authUser.emailVerified && <div className="account-verified"><ShieldCheck size={15} /> Email verification confirmed</div>}
@@ -1733,7 +1781,7 @@ export default function App() {
             )}
             {authError && <p className="error-box" role="alert">{authError}</p>}
             {authMessage && <p className="account-message" role="status">{authMessage}</p>}
-            {authUser?.emailVerified && (
+            {import.meta.env.DEV && authUser?.emailVerified && (
               <div className="account-card account-sync-card">
                 <div className="account-sync-heading">
                   <div><ShieldCheck size={16} /><strong>Cloud sync preferences</strong></div>
@@ -2186,7 +2234,7 @@ export default function App() {
             )}
             <div className="account-privacy">
               <ShieldCheck size={15} />
-              <p>Signing in does not enable cloud sync. Full lesson transcripts and raw audio remain local by default. You will be asked to review and confirm any future first sync.</p>
+              <p>Your lessons, notes, and quizzes are saved on this device. Signing in is optional.</p>
             </div>
           </section>
         )}
@@ -2227,10 +2275,10 @@ export default function App() {
             <span className={"capture-indicator " + (audioCaptureStatus === "capturing" ? "active" : "")} />
           </div>
           <p>{audioCaptureMessage}</p>
-          <small className="helper-text">This feature always uses cloud transcription. It is unavailable when the tutor is set to On-device only.</small>
+          <small className="helper-text">Optional online transcription can help when lesson captions are unavailable. It requires your permission.</small>
           <label className="helper-text audio-consent">
             <input type="checkbox" checked={audioConsent} onChange={(event) => setAudioConsent(event.target.checked)} />
-            I agree to send this lesson's tab audio to Firebase AI Logic for transcription. Raw audio chunks are processed temporarily and are not saved as files.
+            I agree to send this lesson's audio for online transcription. Audio clips are processed temporarily and are not saved as files.
           </label>
           {audioCaptureStatus === "capturing" ? (
             <button className="capture-button stop" type="button" onClick={() => void stopAudioTranscription()}>
@@ -2241,7 +2289,7 @@ export default function App() {
               <Play size={14} /> Start audio transcription
             </button>
           )}
-          {!isAudioTranscriptionConfigured() && <small className="helper-text">Setup required: this GitHub build needs Firebase web configuration and App Check debug mode before it can upload audio.</small>}
+          {!isAudioTranscriptionConfigured() && <small className="helper-text">Audio transcription is currently unavailable.</small>}
         </div>
 
         {isLiveTranscript && (
@@ -2307,6 +2355,7 @@ export default function App() {
                 {draftingNote ? "Creating notes..." : noteDraftQueued ? "Waiting for capture" : "Generate study notes"}
               </button>
             </div>
+            {draftingNote && preference === "only_on_device" && <p className="ai-progress" role="status">{progress === -1 ? "Preparing on-device AI…" : progress !== null ? "Preparing local model: " + Math.round(progress * 100) + "%" : "Writing your study notes on this device…"}</p>}
             <div className="note-workspace-layout">
               <aside className="note-navigation" aria-label="Saved notes">
                 <label className="note-search"><Search size={14} /><input value={noteSearch} onChange={(event) => setNoteSearch(event.target.value)} placeholder="Find a note..." /></label>
@@ -2453,13 +2502,13 @@ export default function App() {
                 <option value={8}>8 questions</option>
                 <option value={10}>10 questions</option>
               </select>
-              <p className="quiz-transcript-status">{segmentCount ? segmentCount + " transcript segments available for this quiz." : "No transcript is available yet. Start capture or import a transcript in the Lesson tab."}</p>
+              <p className="quiz-transcript-status">{segmentCount ? segmentCount + " lesson sections available for this quiz." : "No lesson content is available yet. Start capture or import lesson captions in the Lesson tab."}</p>
               <button className="primary-button quiz-generate" type="button" onClick={() => void generateLessonQuiz()} disabled={quizGenerating || !segmentCount}>
                 {quizGenerating ? <LoaderCircle className="spin" size={14} /> : <Sparkles size={14} />}
                 {quizGenerating ? "Generating quiz..." : "Generate quiz"}
               </button>
             </div>
-            {progress !== null && quizGenerating && <p className="quiz-progress" role="status">Preparing the AI model: {Math.round(progress * 100)}%</p>}
+            {quizGenerating && preference === "only_on_device" && <p className="quiz-progress" role="status">{progress === -1 ? "Preparing on-device AI…" : progress !== null ? "Preparing local model: " + Math.round(progress * 100) + "%" : "Generating your quiz on this device…"}</p>}
             {quizMessage && <p className={quizMessage.toLowerCase().includes("failed") || quizMessage.toLowerCase().includes("error") || quizMessage.toLowerCase().includes("invalid") || quizMessage.toLowerCase().includes("could not") ? "error-box quiz-status" : "helper-text quiz-status"} role="status" aria-live="polite">{quizMessage}</p>}
             {savedQuizzes.length > 0 && (
               <div className="quiz-history">
@@ -2518,15 +2567,15 @@ export default function App() {
                           </div>
                           {question.type === "short_answer" ? (
                             <>
-                              <p>{questionResult.feedback}</p>
+                              <p>{cleanAiText(questionResult.feedback)}</p>
                               <p><strong>Reference answer:</strong> {question.correctAnswer}</p>
-                              <p>{question.explanation}</p>
+                              <p>{cleanAiText(question.explanation)}</p>
                             </>
                           ) : (
                             <>
                               {questionResult.answer && <p><strong>Your answer:</strong> {questionResult.answer}</p>}
                               {!questionResult.correct && <p><strong>Correct answer:</strong> {question.correctAnswer}</p>}
-                              <p><strong>Why:</strong> {question.explanation}</p>
+                              <p><strong>Why:</strong> {cleanAiText(question.explanation)}</p>
                             </>
                           )}
                         </div>
@@ -2605,20 +2654,30 @@ export default function App() {
           <option value="only_on_device">On-device only (never send to cloud)</option>
           <option value="only_in_cloud">Cloud only</option>
         </select>
-        <p className="helper-text">Prefer on-device can fall back to cloud and send transcript context. Choose on-device only to prevent cloud fallback.</p>
+        <p className="helper-text">Choose where your AI requests run. On-device only keeps lesson content on this device and never falls back to cloud.</p>
+        {preference === "only_on_device" && (
+          <p className={"device-model-status " + (deviceModelAvailability === "unavailable" || deviceModelAvailability === "unsupported" ? "unavailable" : "")} role="status">
+            {deviceModelAvailability === "checking" ? "Checking on-device availability…"
+              : deviceModelAvailability === "available" ? "On-device AI is ready."
+                : deviceModelAvailability === "downloadable" ? "A one-time Chrome model download is required. The first request may take several minutes."
+                  : deviceModelAvailability === "downloading" ? "Chrome is downloading the on-device model."
+                    : deviceModelAvailability === "unsupported" || deviceModelAvailability === "unavailable" ? "On-device AI is not available in this Chrome profile. Choose Prefer on-device to allow cloud fallback."
+                      : "Could not verify local model status. Try again or choose Prefer on-device."}
+          </p>
+        )}
         <form onSubmit={submitQuestion}>
           <textarea value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask about an idea, example, or section in this lesson..." rows={3} />
-          <button className="primary-button" type="submit" disabled={busy || !question.trim() || segmentCount === 0 || Boolean(importedTranscript?.errors.length && !isLiveTranscript)}>
+          <button className="primary-button" type="submit" disabled={busy || !question.trim() || segmentCount === 0 || Boolean(importedTranscript?.errors.length && !isLiveTranscript) || (preference === "only_on_device" && (deviceModelAvailability === "unavailable" || deviceModelAvailability === "unsupported"))}>
             {busy ? <LoaderCircle className="spin" size={16} /> : <Send size={15} />}
-            {busy ? "Thinking..." : "Ask LearnLens"}
+            {busy ? "Generating..." : "Ask LearnLens"}
           </button>
         </form>
-        {progress !== null && <p className="helper-text">Preparing on-device model: {Math.round(progress * 100)}%</p>}
+        {busy && preference === "only_on_device" && <p className="ai-progress" role="status" aria-live="polite">{progress === -1 ? "Preparing on-device AI…" : progress !== null ? "Preparing local model: " + Math.round(progress * 100) + "%" : "Generating your explanation on this device…"}</p>}
         {error && <div className="error-box"><CircleHelp size={15} />{error}</div>}
-        {answer && <article className="answer-card"><div className="answer-meta">LEARNLENS RESPONSE <span>{source === "ON_DEVICE" ? "ON DEVICE" : source === "IN_CLOUD" ? "CLOUD" : "SOURCE UNKNOWN"}</span></div><p>{answer}</p></article>}
+        {answer && <article className="answer-card" aria-live="polite"><div className="answer-meta">LEARNLENS RESPONSE <span>{busy ? "GENERATING" : source === "ON_DEVICE" ? "ON DEVICE" : source === "IN_CLOUD" ? "CLOUD" : "SOURCE UNKNOWN"}</span></div><div className="ai-response-content">{renderAiResponse(answer)}</div></article>}
       </section>}
 
-      <footer>Captured captions and saved lessons stay in this browser. Audio transcription sends lesson audio to Firebase only after separate learner consent and App Check configuration.</footer>
+      <footer>Your lessons, notes, and quizzes stay on this device. Optional online audio transcription starts only after you give permission.</footer>
     </main>
   );
 }
