@@ -49,3 +49,13 @@ Do not remove the debug-provider path or enable the challenge switch until all o
 ## Current status
 
 This is an integration branch with server endpoints gated off and client code isolated. It is not production-ready, not deployed, and does not change the stable `v1.0.0-hackathon` release.
+
+## Environment status (2026-11-29)
+
+- The Firebase test project `learnlens-app-check-lab` remains on the Spark plan. Creating `TURNSTILE_SECRET` through Firebase Functions Secret Manager was blocked because the project must be upgraded to Blaze to enable `secretmanager.googleapis.com`.
+- The project will remain on Spark. Do not upgrade billing, deploy Functions, or enable the challenge bootstrap switch as part of this prototype.
+- A Cloudflare Turnstile widget named `LearnLens AI Test` has been created for `learnlens-lab.workers.dev`, `localhost`, and `127.0.0.1`. Its public site key is intentionally supplied at runtime and is not committed here. The private secret has not been configured in Firebase and must never be placed in extension code, the hosted page, Git, or chat.
+- The account-level Workers subdomain `learnlens-lab.workers.dev` exists, but no Worker or hosted challenge page is deployed.
+- CI passed on the integration branch, but this proves automated code checks only. No live Siteverify call, Firebase App Check token mint, or Chrome end-to-end flow has been completed.
+
+**Current disposition:** safe, undeployed prototype. The stable `main` branch and `v1.0.0-hackathon` release remain unchanged.
