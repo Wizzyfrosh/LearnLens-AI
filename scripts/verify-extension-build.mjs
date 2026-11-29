@@ -24,6 +24,8 @@ try {
 
 if (manifest.manifest_version !== 3) fail("manifest_version must be 3");
 else pass("Manifest V3");
+if (!(manifest.permissions ?? []).includes("tts")) fail("Chrome TTS permission is missing");
+else pass("Chrome TTS permission");
 
 for (const [size, relativePath] of Object.entries(manifest.icons ?? {})) {
   if (!existsSync(resolve(dist, relativePath))) fail(`extension icon ${size}px is missing: ${relativePath}`);
@@ -46,6 +48,22 @@ for (const relativePath of requiredPaths) {
   }
   if (!existsSync(resolve(dist, relativePath))) fail(`manifest target missing: ${relativePath}`);
   else pass(`manifest target exists: ${relativePath}`);
+}
+
+const contentScriptPaths = (manifest.content_scripts ?? []).flatMap((entry) => entry.js ?? []);
+for (const relativePath of contentScriptPaths) {
+  const contentScriptPath = resolve(dist, relativePath);
+  if (!existsSync(contentScriptPath)) continue;
+  const script = readFileSync(contentScriptPath, "utf8");
+  // Manifest V3 content scripts are classic scripts, not ES modules. They must
+  // be fully bundled and cannot depend on Rollup's shared ESM chunks.
+  const hasModuleSyntax =
+    /^\s*import(?:\s|["'{*])/m.test(script) ||
+    /^\s*export(?:\s|[{*])/m.test(script) ||
+    /\bimport\s*\(/.test(script) ||
+    /\bimport\.meta\b/.test(script);
+  if (hasModuleSyntax) fail(`content script is not self-contained (ES module syntax found): ${relativePath}`);
+  else pass(`content script is a standalone classic bundle: ${relativePath}`);
 }
 
 const panelPath = manifest.side_panel?.default_path

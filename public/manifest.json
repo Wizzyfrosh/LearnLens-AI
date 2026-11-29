@@ -14,7 +14,8 @@
     "sidePanel",
     "activeTab",
     "storage",
-    "scripting"
+    "scripting",
+    "tts"
   ],
   "host_permissions": [
     "https://www.youtube.com/*",

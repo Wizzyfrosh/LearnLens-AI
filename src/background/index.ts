@@ -1,10 +1,5 @@
 import type { ExtensionMessage, ActiveContextResponse } from "../shared/messages";
 import type { VideoContext } from "../shared/types";
-import {
-  shouldAcceptCaptionForVideo,
-  shouldStopCaptureAtVideoEnd,
-  shouldStopCaptureForVideoChange
-} from "../content/capture-lifecycle";
 
 let activeContext: VideoContext | null = null;
 let contextSyncVersion = 0;
@@ -26,6 +21,18 @@ function videoIdFromUrl(value?: string): string | null {
   } catch {
     return null;
   }
+}
+
+function shouldStopCaptureForVideoChange(captureActive: boolean, capturedVideoId: string, nextVideoId: string | null): boolean {
+  return captureActive && capturedVideoId.length > 0 && nextVideoId !== capturedVideoId;
+}
+
+function shouldAcceptCaptionForVideo(captureActive: boolean, capturedVideoId: string, captionVideoId: string): boolean {
+  return captureActive && capturedVideoId.length > 0 && capturedVideoId === captionVideoId;
+}
+
+function shouldStopCaptureAtVideoEnd(captureActive: boolean, capturedVideoId: string, endedVideoId: string): boolean {
+  return shouldAcceptCaptionForVideo(captureActive, capturedVideoId, endedVideoId);
 }
 
 function broadcast(message: ExtensionMessage): void {
@@ -216,10 +223,12 @@ chrome.runtime.onInstalled.addListener(configureSidePanelAction);
 configureSidePanelAction();
 
 chrome.tabs.onActivated.addListener(({ tabId }) => {
-  if (captionCaptureTabId !== null && captionCaptureTabId !== tabId) {
-    void stopCaptionCapture(captionCaptureTabId, "Capture paused because you switched to another tab.");
-  }
-  void syncActiveTabContext(tabId);
+  void captionStateReady.then(() => {
+    if (captionCaptureTabId !== null && captionCaptureTabId !== tabId) {
+      void stopCaptionCapture(captionCaptureTabId, "Capture paused because you switched away from the lesson tab.");
+    }
+    void syncActiveTabContext(tabId);
+  }).catch(() => undefined);
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {

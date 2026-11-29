@@ -44,3 +44,12 @@ export function normalizeVisibleCaptionText(value: string): string {
 export function readVisibleCaptionText(segmentTexts: readonly string[], containerText: string): string {
   return normalizeVisibleCaptionText(segmentTexts.join(" ") || containerText);
 }
+
+/**
+ * A caption remains on screen while YouTube's observer and polling fallback
+ * both inspect it. Emit it once per visible cue; an empty caption resets the
+ * cue boundary so the same words can legitimately appear again later.
+ */
+export function shouldEmitVisibleCaption(previousText: string, nextText: string): boolean {
+  return nextText.length > 0 && nextText !== previousText;
+}

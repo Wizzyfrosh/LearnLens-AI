@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { BookOpen, BrainCircuit, Captions, CircleHelp, FileUp, LoaderCircle, Play, Send, Sparkles, Save, Trash2, Square, Download, Search, FileText, History, Sun, Moon, CheckCircle2, XCircle, UserRound, LogIn, LogOut, Mail, ShieldCheck, RefreshCw, Copy } from "lucide-react";
+import { BookOpen, BrainCircuit, Captions, CircleHelp, FileUp, LoaderCircle, Play, Send, Sparkles, Save, Trash2, Square, Download, Search, FileText, History, Sun, Moon, CheckCircle2, XCircle, UserRound, LogIn, LogOut, Mail, ShieldCheck, RefreshCw, Copy, Pause, Volume2 } from "lucide-react";
 import { askLearnLens, generateQuizText, getOnDeviceModelAvailability } from "../services/firebase-ai";
 import type { OnDeviceModelAvailability } from "../services/firebase-ai";
 import { cleanAiText } from "../shared/ai-text";
+import {
+  pauseTutorSpeech,
+  resumeTutorSpeech,
+  speakTutorResponse,
+  stopTutorSpeech
+} from "../services/chrome-tts";
+import type { TutorSpeechState } from "../services/chrome-tts";
 import { MAX_TRANSCRIPT_CHARS, parseTranscriptImport, serializeSegmentsAsVtt } from "../services/transcript";
 import { deleteLearningSession, deleteLearningNote, getLatestSavedSession, getLatestSessionForVideo, listLearningNotes, listLearningSessions, listQuizzes, listQuizAttempts, saveLearningNote, saveLearningSession, saveQuiz, saveQuizAttempt, getLocalSyncCandidateCounts, getLocalSyncPreferences, saveLocalSyncPreferences, getLocalSyncClaimCandidates, claimSelectedLocalSyncRecords, listSyncConflicts, resolveSyncConflict, exportSyncConflictSnapshot, restoreSyncConflictAsLocalCopy, listRemoteSyncArtifacts, restoreRemoteSyncArtifactAsLocalCopy } from "../services/session-store";
 import type { LearningNote, LearningSession, SyncCandidateCounts, SyncCategoryPreferences, SyncClaimResult, SyncClaimCandidate, SyncConflictRecord, SyncConflictResolution, SyncPreparedPayload, SyncRemoteArtifactRecord } from "../services/session-store";
@@ -176,6 +183,18 @@ export default function App() {
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
   const [deviceModelAvailability, setDeviceModelAvailability] = useState<OnDeviceModelAvailability | "checking">("checking");
+  const [autoReadAloud, setAutoReadAloud] = useState(() => {
+    try { return window.localStorage.getItem("learnlens-auto-read-aloud") !== "false"; }
+    catch { return true; }
+  });
+  const [speechRate, setSpeechRate] = useState(() => {
+    try {
+      const saved = Number(window.localStorage.getItem("learnlens-speech-rate"));
+      return Number.isFinite(saved) && saved >= 0.6 && saved <= 2 ? saved : 1;
+    } catch { return 1; }
+  });
+  const [speechState, setSpeechState] = useState<TutorSpeechState>("idle");
+  const [speechError, setSpeechError] = useState("");
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authUnavailableMessage, setAuthUnavailableMessage] = useState("");
@@ -342,6 +361,10 @@ export default function App() {
       const next = context ?? emptyContext;
       const changedVideo = lastVideoId !== next.videoId;
       lastVideoId = next.videoId;
+      if (changedVideo) {
+        stopTutorSpeech();
+        setSpeechState("idle");
+      }
       setVideo(next);
       setAnswer("");
       setSource("");
@@ -489,6 +512,17 @@ export default function App() {
     try { window.localStorage.setItem("learnlens-theme", theme); }
     catch { /* Theme preference is optional when storage is unavailable. */ }
   }, [theme]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("learnlens-auto-read-aloud", String(autoReadAloud));
+      window.localStorage.setItem("learnlens-speech-rate", String(speechRate));
+    } catch { /* Voice preferences are optional when local storage is unavailable. */ }
+  }, [autoReadAloud, speechRate]);
+
+  useEffect(() => () => {
+    stopTutorSpeech();
+  }, []);
 
   useEffect(() => {
     if (!noteDraftQueued) return;
@@ -1058,6 +1092,9 @@ export default function App() {
   async function submitQuestion(event: FormEvent) {
     event.preventDefault();
     if (!question.trim() || !segmentCount) return;
+    stopTutorSpeech();
+    setSpeechState("idle");
+    setSpeechError("");
     setBusy(true);
     setError("");
     setAnswer("");
@@ -1067,12 +1104,44 @@ export default function App() {
       if (preference === "only_on_device") void getOnDeviceModelAvailability().then(setDeviceModelAvailability);
       setAnswer(reply.text);
       setSource(reply.inferenceSource);
+      if (autoReadAloud) {
+        void speakTutorResponse(reply.text, speechRate, setSpeechState, setSpeechError).catch((cause) => {
+          setSpeechState("error");
+          setSpeechError(cause instanceof Error ? cause.message : "No local speech voice is available.");
+        });
+      }
     } catch (cause) {
       setError(getFriendlyAiError(cause, preference));
     } finally {
       setBusy(false);
       setProgress(null);
     }
+  }
+
+  function playTutorAnswer() {
+    if (!answer.trim()) return;
+    setSpeechError("");
+    void speakTutorResponse(answer, speechRate, setSpeechState, setSpeechError).catch((cause) => {
+      setSpeechState("error");
+      setSpeechError(cause instanceof Error ? cause.message : "No local speech voice is available.");
+    });
+  }
+
+  function toggleTutorPlayback() {
+    if (speechState === "speaking") {
+      pauseTutorSpeech();
+      setSpeechState("paused");
+    } else if (speechState === "paused") {
+      resumeTutorSpeech();
+      setSpeechState("speaking");
+    } else {
+      playTutorAnswer();
+    }
+  }
+
+  function stopTutorPlayback() {
+    stopTutorSpeech();
+    setSpeechState("idle");
   }
 
   async function importFile(file?: File) {
@@ -1592,9 +1661,11 @@ export default function App() {
           <button className="overlay-close" type="button" onClick={() => window.parent.postMessage({ type: "LEARNLENS_CLOSE_OVERLAY" }, "*")} aria-label="Close full-screen quiz">Close <span>×</span></button>
         ) : (
           <>
-            <div className="status-pill"><i /> Workspace</div>
-            <button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>{theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button>
-            <button className={activeTab === "account" ? "account-toggle active" : "account-toggle"} type="button" onClick={() => setActiveTab((current) => current === "account" ? "lesson" : "account")} aria-label="Account" aria-pressed={activeTab === "account"} title="Account"><UserRound size={15} /></button>
+            <div className="topbar-actions">
+              <div className="status-pill"><i /> Workspace</div>
+              <button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>{theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button>
+              <button className={activeTab === "account" ? "account-toggle active" : "account-toggle"} type="button" onClick={() => setActiveTab((current) => current === "account" ? "lesson" : "account")} aria-label="Account" aria-pressed={activeTab === "account"} title="Account"><UserRound size={15} /></button>
+            </div>
           </>
         )}
       </header>
@@ -2574,16 +2645,50 @@ export default function App() {
                       : "Could not verify local model status. Try again or choose Prefer on-device."}
           </p>
         )}
+        <div className="tutor-read-aloud-preferences">
+          <label className="read-aloud-auto">
+            <input type="checkbox" checked={autoReadAloud} onChange={(event) => setAutoReadAloud(event.target.checked)} />
+            <Volume2 size={14} />
+            <span>Read answers aloud automatically</span>
+          </label>
+          <label className="read-aloud-rate" htmlFor="tutor-speech-rate">Speed</label>
+          <select id="tutor-speech-rate" value={speechRate} onChange={(event) => setSpeechRate(Number(event.target.value))}>
+            <option value={0.75}>0.75×</option>
+            <option value={1}>1.0×</option>
+            <option value={1.25}>1.25×</option>
+            <option value={1.5}>1.5×</option>
+            <option value={2}>2.0×</option>
+          </select>
+        </div>
         <form onSubmit={submitQuestion}>
           <textarea value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask about an idea, example, or section in this lesson..." rows={3} />
-          <button className="primary-button" type="submit" disabled={busy || !question.trim() || segmentCount === 0 || Boolean(importedTranscript?.errors.length && !isLiveTranscript) || (preference === "only_on_device" && (deviceModelAvailability === "unavailable" || deviceModelAvailability === "unsupported"))}>
-            {busy ? <LoaderCircle className="spin" size={16} /> : <Send size={15} />}
-            {busy ? "Generating..." : "Ask LearnLens"}
-          </button>
+          <div className="tutor-submit-actions">
+            <button className="primary-button" type="submit" disabled={busy || !question.trim() || segmentCount === 0 || Boolean(importedTranscript?.errors.length && !isLiveTranscript) || (preference === "only_on_device" && (deviceModelAvailability === "unavailable" || deviceModelAvailability === "unsupported"))}>
+              {busy ? <LoaderCircle className="spin" size={16} /> : <Send size={15} />}
+              {busy ? "Generating..." : "Ask LearnLens"}
+            </button>
+          </div>
         </form>
         {busy && preference === "only_on_device" && <p className="ai-progress" role="status" aria-live="polite">{progress === -1 ? "Preparing on-device AI…" : progress !== null ? "Preparing local model: " + Math.round(progress * 100) + "%" : "Generating your explanation on this device…"}</p>}
         {error && <div className="error-box"><CircleHelp size={15} />{error}</div>}
-        {answer && <article className="answer-card" aria-live="polite"><div className="answer-meta">LEARNLENS RESPONSE <span>{busy ? "GENERATING" : source === "ON_DEVICE" ? "ON DEVICE" : source === "IN_CLOUD" ? "CLOUD" : "SOURCE UNKNOWN"}</span></div><div className="ai-response-content">{renderAiResponse(answer)}</div></article>}
+        {answer && (
+          <article className="answer-card" aria-live="polite">
+            <div className="answer-meta">LEARNLENS RESPONSE <span>{busy ? "GENERATING" : source === "ON_DEVICE" ? "ON DEVICE" : source === "IN_CLOUD" ? "CLOUD" : "SOURCE UNKNOWN"}</span></div>
+            <div className="ai-response-content">{renderAiResponse(answer)}</div>
+            <div className="tutor-speech-controls">
+              <button className="secondary-button" type="button" onClick={toggleTutorPlayback}>
+                {speechState === "speaking" ? <Pause size={14} /> : speechState === "paused" ? <Play size={14} /> : <Volume2 size={14} />}
+                {speechState === "speaking" ? "Pause" : speechState === "paused" ? "Resume" : "Read aloud"}
+              </button>
+              <button className="secondary-button" type="button" onClick={stopTutorPlayback} disabled={speechState === "idle"}>
+                <Square size={13} /> Stop
+              </button>
+              {speechState === "speaking" && <span className="speech-state-label">Reading answer…</span>}
+              {speechState === "paused" && <span className="speech-state-label">Paused</span>}
+            </div>
+            {speechError && <p className="voice-error" role="status">{speechError} Your answer remains available as text.</p>}
+          </article>
+        )}
       </section>}
 
       <footer>Your lessons, notes, and quizzes stay on this device.</footer>
