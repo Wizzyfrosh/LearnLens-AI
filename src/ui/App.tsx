@@ -1,23 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { BookOpen, BrainCircuit, Captions, CircleHelp, FileUp, LoaderCircle, Play, Send, Sparkles, Save, Trash2, Square, Download, Search, FileText, History, Sun, Moon, CheckCircle2, XCircle, UserRound, LogIn, LogOut, Mail, ShieldCheck, RefreshCw, Copy, Mic, MicOff, Pause, Volume2 } from "lucide-react";
+import { BookOpen, BrainCircuit, Captions, CircleHelp, FileUp, LoaderCircle, Play, Send, Sparkles, Save, Trash2, Square, Download, Search, FileText, History, Sun, Moon, CheckCircle2, XCircle, UserRound, LogIn, LogOut, Mail, ShieldCheck, RefreshCw, Copy, Pause, Volume2 } from "lucide-react";
 import { askLearnLens, generateQuizText, getOnDeviceModelAvailability } from "../services/firebase-ai";
 import type { OnDeviceModelAvailability } from "../services/firebase-ai";
 import { cleanAiText } from "../shared/ai-text";
-import {
-  getLocalSpeechRecognitionAvailability,
-  installLocalSpeechLanguagePack,
-  startLocalSpeechRecognition
-} from "../services/speech-input";
-import {
-  getMicrophonePermissionState,
-  openMicrophonePermissionTab
-} from "../services/microphone-permission";
-import type { MicrophonePermissionState } from "../services/microphone-permission";
-import type {
-  LocalSpeechAvailability,
-  LocalSpeechRecognitionController
-} from "../services/speech-input";
 import {
   pauseTutorSpeech,
   resumeTutorSpeech,
@@ -197,13 +183,6 @@ export default function App() {
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
   const [deviceModelAvailability, setDeviceModelAvailability] = useState<OnDeviceModelAvailability | "checking">("checking");
-  const [voiceLanguage, setVoiceLanguage] = useState("en-US");
-  const [voiceAvailability, setVoiceAvailability] = useState<LocalSpeechAvailability | "checking">("checking");
-  const [microphonePermission, setMicrophonePermission] = useState<MicrophonePermissionState | "checking">("checking");
-  const [voiceInstalling, setVoiceInstalling] = useState(false);
-  const [voiceListening, setVoiceListening] = useState(false);
-  const [voiceInterim, setVoiceInterim] = useState("");
-  const [voiceError, setVoiceError] = useState("");
   const [autoReadAloud, setAutoReadAloud] = useState(() => {
     try { return window.localStorage.getItem("learnlens-auto-read-aloud") !== "false"; }
     catch { return true; }
@@ -259,8 +238,6 @@ export default function App() {
   const [syncConflictMessage, setSyncConflictMessage] = useState("");
   const activeSessionIdRef = useRef(sessionId);
   const pendingNoteDraftSessionRef = useRef<string | null>(null);
-  const speechRecognitionRef = useRef<LocalSpeechRecognitionController | null>(null);
-  const voiceBaseQuestionRef = useRef("");
   const latestLessonSnapshotRef = useRef({ video, capturedSegments, rawTranscript });
   activeSessionIdRef.current = sessionId;
   latestLessonSnapshotRef.current = { video, capturedSegments, rawTranscript };
@@ -385,10 +362,6 @@ export default function App() {
       const changedVideo = lastVideoId !== next.videoId;
       lastVideoId = next.videoId;
       if (changedVideo) {
-        speechRecognitionRef.current?.abort();
-        speechRecognitionRef.current = null;
-        setVoiceListening(false);
-        setVoiceInterim("");
         stopTutorSpeech();
         setSpeechState("idle");
       }
@@ -471,13 +444,6 @@ export default function App() {
       if (message.type === "LEARNLENS_ACTIVE_CONTEXT_CHANGED") {
         receivedBackgroundContext = true;
         applyContext(message.payload);
-      } else if (message.type === "LEARNLENS_MIC_PERMISSION_RESULT") {
-        setMicrophonePermission(message.granted ? "granted" : "denied");
-        if (message.granted) {
-          setVoiceError("");
-        } else {
-          setVoiceError(message.message || "Microphone permission was not granted. You can try again from the permission tab.");
-        }
       } else if (message.type === "LEARNLENS_CAPTURE_STATUS") {
         setCaptureStatus(message.payload.status);
         setCaptureMessage(message.payload.message);
@@ -548,19 +514,6 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    let cancelled = false;
-    setMicrophonePermission("checking");
-    void getMicrophonePermissionState().then((permission) => {
-      if (!cancelled) setMicrophonePermission(permission);
-    });
-    setVoiceAvailability("checking");
-    void getLocalSpeechRecognitionAvailability(voiceLanguage).then((availability) => {
-      if (!cancelled) setVoiceAvailability(availability);
-    });
-    return () => { cancelled = true; };
-  }, [voiceLanguage]);
-
-  useEffect(() => {
     try {
       window.localStorage.setItem("learnlens-auto-read-aloud", String(autoReadAloud));
       window.localStorage.setItem("learnlens-speech-rate", String(speechRate));
@@ -568,8 +521,6 @@ export default function App() {
   }, [autoReadAloud, speechRate]);
 
   useEffect(() => () => {
-    speechRecognitionRef.current?.abort();
-    speechRecognitionRef.current = null;
     stopTutorSpeech();
   }, []);
 
@@ -1140,7 +1091,7 @@ export default function App() {
 
   async function submitQuestion(event: FormEvent) {
     event.preventDefault();
-    if (!question.trim() || !segmentCount || voiceListening) return;
+    if (!question.trim() || !segmentCount) return;
     stopTutorSpeech();
     setSpeechState("idle");
     setSpeechError("");
@@ -1165,96 +1116,6 @@ export default function App() {
       setBusy(false);
       setProgress(null);
     }
-  }
-
-  async function refreshVoiceAvailability() {
-    setVoiceAvailability("checking");
-    const availability = await getLocalSpeechRecognitionAvailability(voiceLanguage);
-    setVoiceAvailability(availability);
-  }
-
-  async function downloadVoiceLanguagePack() {
-    setVoiceInstalling(true);
-    setVoiceError("");
-    try {
-      const installed = await installLocalSpeechLanguagePack(voiceLanguage);
-      if (!installed) {
-        setVoiceAvailability("downloadable");
-        throw new Error("Chrome could not install the local speech language pack. Check your connection and try again.");
-      }
-      const availability = await getLocalSpeechRecognitionAvailability(voiceLanguage);
-      setVoiceAvailability(availability);
-      if (availability !== "available") {
-        setVoiceError("The language pack installation finished, but Chrome has not marked it ready yet. Check availability again.");
-      }
-    } catch (cause) {
-      setVoiceError(cause instanceof Error ? cause.message : "Could not install the local speech language pack.");
-    } finally {
-      setVoiceInstalling(false);
-    }
-  }
-
-  async function openVoiceMicrophonePermission() {
-    setVoiceError("");
-    try {
-      await openMicrophonePermissionTab();
-      setVoiceError("A LearnLens permission tab has opened. Allow microphone access there, return here, and press Speak again.");
-    } catch (cause) {
-      setVoiceError(cause instanceof Error ? cause.message : "Could not open the microphone permission tab.");
-    }
-  }
-
-  function startVoiceQuestion() {
-    if (microphonePermission !== "granted") {
-      void openVoiceMicrophonePermission();
-      return;
-    }
-    if (voiceAvailability !== "available" || !segmentCount || busy) return;
-    stopTutorSpeech();
-    setSpeechState("idle");
-    setSpeechError("");
-    setVoiceError("");
-    setVoiceInterim("");
-    voiceBaseQuestionRef.current = question.trim();
-
-    try {
-      let controller: LocalSpeechRecognitionController | null = null;
-      controller = startLocalSpeechRecognition(voiceLanguage, {
-        onTranscript: ({ finalText, interimText }) => {
-          setQuestion([voiceBaseQuestionRef.current, finalText].filter(Boolean).join(" "));
-          setVoiceInterim(interimText);
-        },
-        onError: (errorCode) => {
-          const message = errorCode === "not-allowed"
-            ? "Microphone access was denied. Allow microphone access for LearnLens in Chrome site settings, then try again."
-            : errorCode === "service-not-allowed"
-              ? "Chrome's local speech recognizer is unavailable. Your speech was not sent to a remote service."
-              : errorCode === "no-speech"
-                ? "No speech was detected. Try speaking closer to your microphone."
-                : errorCode === "language-not-supported"
-                  ? "This language pack is not ready. Install it or choose another English variant."
-                  : "Local speech recognition stopped (" + errorCode + "). Your speech was not sent to a remote service.";
-          setVoiceError(message);
-          setVoiceListening(false);
-        },
-        onEnd: () => {
-          // An old session's delayed end event must not clear a newer recording.
-          if (speechRecognitionRef.current !== controller) return;
-          setVoiceListening(false);
-          setVoiceInterim("");
-          speechRecognitionRef.current = null;
-        }
-      });
-      speechRecognitionRef.current = controller;
-      setVoiceListening(true);
-    } catch (cause) {
-      setVoiceListening(false);
-      setVoiceError(cause instanceof Error ? cause.message : "Could not start local speech recognition.");
-    }
-  }
-
-  function stopVoiceQuestion() {
-    speechRecognitionRef.current?.stop();
   }
 
   function playTutorAnswer() {
@@ -2784,13 +2645,13 @@ export default function App() {
                       : "Could not verify local model status. Try again or choose Prefer on-device."}
           </p>
         )}
-        <div className="tutor-voice-preferences">
-          <label className="voice-auto-read">
+        <div className="tutor-read-aloud-preferences">
+          <label className="read-aloud-auto">
             <input type="checkbox" checked={autoReadAloud} onChange={(event) => setAutoReadAloud(event.target.checked)} />
             <Volume2 size={14} />
             <span>Read answers aloud automatically</span>
           </label>
-          <label className="voice-rate-label" htmlFor="tutor-speech-rate">Speed</label>
+          <label className="read-aloud-rate" htmlFor="tutor-speech-rate">Speed</label>
           <select id="tutor-speech-rate" value={speechRate} onChange={(event) => setSpeechRate(Number(event.target.value))}>
             <option value={0.75}>0.75×</option>
             <option value={1}>1.0×</option>
@@ -2801,53 +2662,13 @@ export default function App() {
         </div>
         <form onSubmit={submitQuestion}>
           <textarea value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask about an idea, example, or section in this lesson..." rows={3} />
-          <div className="tutor-question-actions">
-            <div className="voice-input-controls">
-              <button
-                className={voiceListening ? "secondary-button voice-mic-button listening" : "secondary-button voice-mic-button"}
-                type="button"
-                onClick={voiceListening ? stopVoiceQuestion : microphonePermission === "granted" ? startVoiceQuestion : openVoiceMicrophonePermission}
-                disabled={busy || segmentCount === 0 || (!voiceListening && microphonePermission === "checking")}
-                aria-label={voiceListening ? "Stop voice question" : "Start voice question"}
-              >
-                {voiceListening ? <MicOff size={15} /> : microphonePermission === "granted" ? <Mic size={15} /> : <Mic size={15} />}
-                {voiceListening ? "Stop" : microphonePermission === "granted" ? "Speak" : "Grant mic"}
-              </button>
-              <select aria-label="Voice recognition language" value={voiceLanguage} disabled={voiceListening || voiceInstalling} onChange={(event) => setVoiceLanguage(event.target.value)}>
-                <option value="en-US">English (US)</option>
-                <option value="en-GB">English (UK)</option>
-                <option value="en-NG">English (Nigeria)</option>
-              </select>
-            </div>
-            <button className="primary-button" type="submit" disabled={busy || voiceListening || !question.trim() || segmentCount === 0 || Boolean(importedTranscript?.errors.length && !isLiveTranscript) || (preference === "only_on_device" && (deviceModelAvailability === "unavailable" || deviceModelAvailability === "unsupported"))}>
+          <div className="tutor-submit-actions">
+            <button className="primary-button" type="submit" disabled={busy || !question.trim() || segmentCount === 0 || Boolean(importedTranscript?.errors.length && !isLiveTranscript) || (preference === "only_on_device" && (deviceModelAvailability === "unavailable" || deviceModelAvailability === "unsupported"))}>
               {busy ? <LoaderCircle className="spin" size={16} /> : <Send size={15} />}
               {busy ? "Generating..." : "Ask LearnLens"}
             </button>
           </div>
         </form>
-        <div className="voice-input-status" role="status" aria-live="polite">
-          {microphonePermission === "checking" ? "Checking microphone permission…"
-            : microphonePermission !== "granted" ? "Microphone access must be granted once in a separate LearnLens tab before speaking."
-              : voiceAvailability === "checking" ? "Checking local speech recognition…"
-                : voiceAvailability === "available" ? "Local voice input ready. Speech is recognized on this device."
-                  : voiceAvailability === "downloadable" ? "A local language pack is required before voice input can start."
-                    : voiceAvailability === "downloading" ? "Chrome is preparing the local language pack."
-                      : voiceAvailability === "unavailable" ? "Local speech recognition is unavailable for this language. Choose another English variant."
-                        : voiceAvailability === "unsupported" ? "This Chrome profile does not support local speech recognition. Typed questions remain available."
-                          : "Could not verify local speech recognition. Typed questions remain available."}
-          {voiceAvailability === "downloadable" && (
-            <button className="secondary-button voice-pack-button" type="button" onClick={() => void downloadVoiceLanguagePack()} disabled={voiceInstalling}>
-              {voiceInstalling ? <LoaderCircle className="spin" size={13} /> : <Download size={13} />}
-              {voiceInstalling ? "Installing local pack…" : "Download local language pack"}
-            </button>
-          )}
-          {(voiceAvailability === "downloading" || voiceAvailability === "unknown") && (
-            <button className="secondary-button voice-pack-button" type="button" onClick={() => void refreshVoiceAvailability()}>Check again</button>
-          )}
-        </div>
-        {voiceListening && <p className="voice-interim-text">Listening on this device… {voiceInterim}</p>}
-        {voiceError && <p className="voice-error" role="alert">{voiceError}</p>}
-        <p className="helper-text voice-privacy-note">Voice recognition stays on this device. The recognized text and current lesson are sent to AI only according to your selected processing preference.</p>
         {busy && preference === "only_on_device" && <p className="ai-progress" role="status" aria-live="polite">{progress === -1 ? "Preparing on-device AI…" : progress !== null ? "Preparing local model: " + Math.round(progress * 100) + "%" : "Generating your explanation on this device…"}</p>}
         {error && <div className="error-box"><CircleHelp size={15} />{error}</div>}
         {answer && (
