@@ -392,16 +392,15 @@ export default function App() {
         if (cancelled || version !== restoreVersion) return;
         if (saved) {
           if (!next.videoId) setVideo({ ...emptyContext, title: saved.title || "Saved lesson", url: saved.url || "" });
-          if (saved.transcriptSource === "YouTube live captions" || saved.transcriptSource === "Audio transcription") {
+          if (saved.transcriptSource === "YouTube live captions") {
             const parsed = parseTranscriptImport(saved.transcriptText);
-            const sourceType = saved.transcriptSource === "Audio transcription" ? "manual" : "visible-captions";
-            setCapturedSegments(parsed.segments.map((segment) => ({ ...segment, source: sourceType })));
+            setCapturedSegments(parsed.segments.map((segment) => ({ ...segment, source: "visible-captions" })));
             setRawTranscript("");
           } else {
             setCapturedSegments([]);
             setRawTranscript(saved.transcriptText);
           }
-          setTranscriptSource(saved.transcriptSource === "Audio transcription" ? "Saved transcript" : saved.transcriptSource);
+          setTranscriptSource(saved.transcriptSource === "YouTube live captions" ? saved.transcriptSource : "Saved transcript");
           setSessionId(saved.id);
           setSavedSession(true);
           setStorageNotice("Restored a lesson saved on this device.");
@@ -605,16 +604,15 @@ export default function App() {
 
   async function restoreSavedSession(session: LearningSession) {
     try {
-      if (session.transcriptSource === "YouTube live captions" || session.transcriptSource === "Audio transcription") {
+      if (session.transcriptSource === "YouTube live captions") {
         const parsed = parseTranscriptImport(session.transcriptText);
-        const sourceType = session.transcriptSource === "Audio transcription" ? "manual" : "visible-captions";
-        setCapturedSegments(parsed.segments.map((segment) => ({ ...segment, source: sourceType })));
+        setCapturedSegments(parsed.segments.map((segment) => ({ ...segment, source: "visible-captions" })));
         setRawTranscript("");
       } else {
         setCapturedSegments([]);
         setRawTranscript(session.transcriptText);
       }
-      setTranscriptSource(session.transcriptSource === "Audio transcription" ? "Saved transcript" : session.transcriptSource);
+      setTranscriptSource(session.transcriptSource === "YouTube live captions" ? session.transcriptSource : "Saved transcript");
       setSessionId(session.id);
       setSavedSession(true);
       setVideo(session.platform === "youtube" ? { videoId: session.videoId, title: session.title, url: session.url, platform: "youtube" } : { ...emptyContext, title: session.title || "Imported lesson", url: session.url });
