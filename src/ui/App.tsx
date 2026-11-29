@@ -9,6 +9,11 @@ import {
   installLocalSpeechLanguagePack,
   startLocalSpeechRecognition
 } from "../services/speech-input";
+import {
+  getMicrophonePermissionState,
+  openMicrophonePermissionTab
+} from "../services/microphone-permission";
+import type { MicrophonePermissionState } from "../services/microphone-permission";
 import type {
   LocalSpeechAvailability,
   LocalSpeechRecognitionController
@@ -194,6 +199,7 @@ export default function App() {
   const [deviceModelAvailability, setDeviceModelAvailability] = useState<OnDeviceModelAvailability | "checking">("checking");
   const [voiceLanguage, setVoiceLanguage] = useState("en-US");
   const [voiceAvailability, setVoiceAvailability] = useState<LocalSpeechAvailability | "checking">("checking");
+  const [microphonePermission, setMicrophonePermission] = useState<MicrophonePermissionState | "checking">("checking");
   const [voiceInstalling, setVoiceInstalling] = useState(false);
   const [voiceListening, setVoiceListening] = useState(false);
   const [voiceInterim, setVoiceInterim] = useState("");
@@ -465,6 +471,13 @@ export default function App() {
       if (message.type === "LEARNLENS_ACTIVE_CONTEXT_CHANGED") {
         receivedBackgroundContext = true;
         applyContext(message.payload);
+      } else if (message.type === "LEARNLENS_MIC_PERMISSION_RESULT") {
+        setMicrophonePermission(message.granted ? "granted" : "denied");
+        if (message.granted) {
+          setVoiceError("");
+        } else {
+          setVoiceError(message.message || "Microphone permission was not granted. You can try again from the permission tab.");
+        }
       } else if (message.type === "LEARNLENS_CAPTURE_STATUS") {
         setCaptureStatus(message.payload.status);
         setCaptureMessage(message.payload.message);
@@ -536,6 +549,10 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    setMicrophonePermission("checking");
+    void getMicrophonePermissionState().then((permission) => {
+      if (!cancelled) setMicrophonePermission(permission);
+    });
     setVoiceAvailability("checking");
     void getLocalSpeechRecognitionAvailability(voiceLanguage).then((availability) => {
       if (!cancelled) setVoiceAvailability(availability);
@@ -1177,7 +1194,21 @@ export default function App() {
     }
   }
 
+  async function openVoiceMicrophonePermission() {
+    setVoiceError("");
+    try {
+      await openMicrophonePermissionTab();
+      setVoiceError("A LearnLens permission tab has opened. Allow microphone access there, return here, and press Speak again.");
+    } catch (cause) {
+      setVoiceError(cause instanceof Error ? cause.message : "Could not open the microphone permission tab.");
+    }
+  }
+
   function startVoiceQuestion() {
+    if (microphonePermission !== "granted") {
+      void openVoiceMicrophonePermission();
+      return;
+    }
     if (voiceAvailability !== "available" || !segmentCount || busy) return;
     stopTutorSpeech();
     setSpeechState("idle");
@@ -2773,12 +2804,12 @@ export default function App() {
               <button
                 className={voiceListening ? "secondary-button voice-mic-button listening" : "secondary-button voice-mic-button"}
                 type="button"
-                onClick={voiceListening ? stopVoiceQuestion : startVoiceQuestion}
-                disabled={busy || segmentCount === 0 || (!voiceListening && voiceAvailability !== "available")}
+                onClick={voiceListening ? stopVoiceQuestion : microphonePermission === "granted" ? startVoiceQuestion : openVoiceMicrophonePermission}
+                disabled={busy || segmentCount === 0 || (!voiceListening && (voiceAvailability !== "available" || microphonePermission === "checking"))}
                 aria-label={voiceListening ? "Stop voice question" : "Start voice question"}
               >
-                {voiceListening ? <MicOff size={15} /> : <Mic size={15} />}
-                {voiceListening ? "Stop" : "Speak"}
+                {voiceListening ? <MicOff size={15} /> : microphonePermission === "granted" ? <Mic size={15} /> : <Mic size={15} />}
+                {voiceListening ? "Stop" : microphonePermission === "granted" ? "Speak" : "Grant mic"}
               </button>
               <select aria-label="Voice recognition language" value={voiceLanguage} disabled={voiceListening || voiceInstalling} onChange={(event) => setVoiceLanguage(event.target.value)}>
                 <option value="en-US">English (US)</option>
@@ -2793,13 +2824,15 @@ export default function App() {
           </div>
         </form>
         <div className="voice-input-status" role="status" aria-live="polite">
-          {voiceAvailability === "checking" ? "Checking local speech recognition…"
-            : voiceAvailability === "available" ? "Local voice input ready. Speech is recognized on this device."
-              : voiceAvailability === "downloadable" ? "A local language pack is required before voice input can start."
-                : voiceAvailability === "downloading" ? "Chrome is preparing the local language pack."
-                  : voiceAvailability === "unavailable" ? "Local speech recognition is unavailable for this language. Choose another English variant."
-                    : voiceAvailability === "unsupported" ? "This Chrome profile does not support local speech recognition. Typed questions remain available."
-                      : "Could not verify local speech recognition. Typed questions remain available."}
+          {microphonePermission === "checking" ? "Checking microphone permission…"
+            : microphonePermission !== "granted" ? "Microphone access must be granted once in a separate LearnLens tab before speaking."
+              : voiceAvailability === "checking" ? "Checking local speech recognition…"
+                : voiceAvailability === "available" ? "Local voice input ready. Speech is recognized on this device."
+                  : voiceAvailability === "downloadable" ? "A local language pack is required before voice input can start."
+                    : voiceAvailability === "downloading" ? "Chrome is preparing the local language pack."
+                      : voiceAvailability === "unavailable" ? "Local speech recognition is unavailable for this language. Choose another English variant."
+                        : voiceAvailability === "unsupported" ? "This Chrome profile does not support local speech recognition. Typed questions remain available."
+                          : "Could not verify local speech recognition. Typed questions remain available."}
           {voiceAvailability === "downloadable" && (
             <button className="secondary-button voice-pack-button" type="button" onClick={() => void downloadVoiceLanguagePack()} disabled={voiceInstalling}>
               {voiceInstalling ? <LoaderCircle className="spin" size={13} /> : <Download size={13} />}

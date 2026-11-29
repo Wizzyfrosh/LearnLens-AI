@@ -38,6 +38,7 @@ for (const permission of ["tabCapture", "offscreen"]) {
 const requiredPaths = [
   manifest.background?.service_worker,
   manifest.side_panel?.default_path,
+  "microphone-permission.html",
   ...(manifest.content_scripts ?? []).flatMap((entry) => entry.js ?? [])
 ].filter(Boolean);
 
