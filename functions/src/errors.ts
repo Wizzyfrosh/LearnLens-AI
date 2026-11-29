@@ -6,6 +6,8 @@ export type SyncBackendErrorCode =
   | "already-exists"
   | "not-found"
   | "resource-exhausted"
+  | "deadline-exceeded"
+  | "unavailable"
   | "internal";
 
 export class SyncBackendError extends Error {
