@@ -1800,9 +1800,11 @@ export default function App() {
           <button className="overlay-close" type="button" onClick={() => window.parent.postMessage({ type: "LEARNLENS_CLOSE_OVERLAY" }, "*")} aria-label="Close full-screen quiz">Close <span>×</span></button>
         ) : (
           <>
-            <div className="status-pill"><i /> Workspace</div>
-            <button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>{theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button>
-            <button className={activeTab === "account" ? "account-toggle active" : "account-toggle"} type="button" onClick={() => setActiveTab((current) => current === "account" ? "lesson" : "account")} aria-label="Account" aria-pressed={activeTab === "account"} title="Account"><UserRound size={15} /></button>
+            <div className="topbar-actions">
+              <div className="status-pill"><i /> Workspace</div>
+              <button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>{theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button>
+              <button className={activeTab === "account" ? "account-toggle active" : "account-toggle"} type="button" onClick={() => setActiveTab((current) => current === "account" ? "lesson" : "account")} aria-label="Account" aria-pressed={activeTab === "account"} title="Account"><UserRound size={15} /></button>
+            </div>
           </>
         )}
       </header>
