@@ -4,6 +4,11 @@
 
 **Watch. Understand. Remember. Apply.**
 
+**Stable hackathon build:** [Download LearnLens AI for Chrome](https://github.com/Wizzyfrosh/LearnLens-AI/releases/download/v1.0.0-hackathon/LearnLens-AI-Chrome-Extension-v1.0.0.zip) · [View release notes](https://github.com/Wizzyfrosh/LearnLens-AI/releases/tag/v1.0.0-hackathon)
+
+Extract the ZIP, open `chrome://extensions` in desktop Chrome, enable Developer mode, choose **Load unpacked**, and select the included `dist` folder.
+
+
 LearnLens AI is a context-aware learning companion for educational videos. It connects a video to its accessible transcript, then helps learners ask grounded questions and understand concepts with timestamp-aware answers.
 
 ## Project documentation
@@ -108,7 +113,7 @@ On-device inference supports single-turn text generation, not native multi-turn 
 
 1. On supported desktop Chrome, test **On-device only** and confirm the response reports `ON_DEVICE`. Test **Prefer on-device** separately and record the actual source shown by the SDK. Never describe a cloud response as local inference.
 2. Run one final desktop Chrome regression: YouTube context, transcript capture/import, Tutor response, note drafting after capture stops, selected-note export, quiz generation/scoring, and local restore after reopening the side panel.
-3. Download and inspect the latest successful GitHub Actions extension artifact. Keep the Firebase debug token private and use the same unpacked extension identity when continuing local tests.
+3. Download the stable ZIP from the [GitHub Releases page](https://github.com/Wizzyfrosh/LearnLens-AI/releases/tag/v1.0.0-hackathon), extract it, and load its `dist` folder in desktop Chrome. Keep Firebase debug tokens private.
 4. Record a public YouTube demo of no more than three minutes, with English narration or subtitles, showing real extension behavior.
 5. Complete the Devpost entry before the official deadline. Describe the pre-existing project and contest-period work accurately, and disclose any incomplete or deferred features.
 
