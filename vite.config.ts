@@ -14,7 +14,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         sidepanel: fileURLToPath(new URL("./sidepanel.html", import.meta.url)),
-        microphonePermission: fileURLToPath(new URL("./microphone-permission.html", import.meta.url)),
+        "microphone-permission": fileURLToPath(new URL("./microphone-permission.html", import.meta.url)),
         background: fileURLToPath(new URL("./src/background/index.ts", import.meta.url)),
         youtube: fileURLToPath(new URL("./src/content/youtube.ts", import.meta.url))
       },

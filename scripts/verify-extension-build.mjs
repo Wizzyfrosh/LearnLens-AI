@@ -67,6 +67,21 @@ if (panelPath && existsSync(panelPath)) {
   else pass("side panel root mount element");
 }
 
+const microphonePermissionPath = resolve(dist, "microphone-permission.html");
+if (!existsSync(microphonePermissionPath)) {
+  fail("microphone-permission.html is missing from the packaged extension");
+} else {
+  const html = readFileSync(microphonePermissionPath, "utf8");
+  const assetRefs = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
+  for (const asset of assetRefs) {
+    if (/^(https?:)?\/\//.test(asset) || asset.startsWith("data:")) continue;
+    const normalized = asset.replace(/^\.\//, "").replace(/^\//, "");
+    if (!existsSync(resolve(dist, normalized))) fail(`microphone permission page asset missing: ${asset}`);
+    else pass(`microphone permission page asset exists: ${asset}`);
+  }
+  if (!html.includes('id="grant-microphone"')) fail("microphone permission action is missing");
+  else pass("microphone permission action");
+}
 if (existsSync(resolve(dist, "offscreen.html"))) fail("removed offscreen audio document is still packaged");
 else pass("no unused offscreen audio document");
 if (!manifest.background?.service_worker) fail("background service worker is not configured");
