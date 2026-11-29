@@ -4,7 +4,7 @@
 **Repository:** https://github.com/Wizzyfrosh/LearnLens-AI  
 **Branch:** main  
 **Extension version:** 0.1.0  
-**Current checkpoint:** Hackathon Submission Sprint (November 28–30, 2026). Phases 4 and 5 are complete and user-confirmed in desktop Chrome. The user has now manually confirmed that the LearnLens extension's App Check debug token was registered in the matching Firebase Web App and that Firebase AI Logic works in the extension for AI-generated study notes and Tutor questions. The exact inference mode/source used in that successful runtime test has not yet been recorded; on-device-only and actual-source verification remain open unless separately confirmed. Phases 6.1–6.5 implement the optional sync protocol, authenticated Functions backend, local pull/recovery foundation, explicit consent review, persisted consent retrieval, and consent withdrawal; sync transport and all production gates remain disabled. The Turnstile custom App Check POC remains isolated in draft PR #2 and is deferred until after hackathon submission. Current `main` head is `88130a9661f05bdc33a1b45ff511c3f632bbf2ed`; CI run `46181704351` passed. Do not repeat debug-token registration or claim on-device inference has passed without evidence.
+**Current checkpoint:** Hackathon Submission Sprint (November 28–30, 2026). Phases 4 and 5 are complete and user-confirmed in desktop Chrome. The user has confirmed that the Firebase App Check debug token is registered for the matching Web App and that Firebase AI Logic works in the extension for AI-generated study notes and Tutor questions. The successful user test did not record its actual inference source, so Gemini Nano/on-device execution remains unverified. The latest main baseline at this audit is `957236651de501617e4c19e83b9a132af3aefdfc`; its GitHub Actions CI run `46184161152` passed typecheck, 172 unit tests, 11 Firestore Rules emulator tests, 29 Functions emulator tests, production build, extension package verification, and artifact upload. A focused release-hardening branch is in progress to enforce the requested quiz question count and correct stale release documentation. All four cloud sync gates remain false; the Turnstile POC remains isolated in draft PR #2.
 
 > Phase 4/5 behavior was manually tested by the user. Phase 6 source and emulator behavior is CI-verified only. The new Account inbox/recovery UI has not yet been manually tested in desktop Chrome, and no live Firebase or two-device sync test has been completed.
 
@@ -22,6 +22,18 @@
 - Remaining hybrid acceptance: verify `ONLY_ON_DEVICE` on supported desktop Chrome and confirm the returned source is `ON_DEVICE`; verify `PREFER_ON_DEVICE` source reporting and no cloud fallback under `ONLY_ON_DEVICE`. Cloud-only is already functionally confirmed by the user at the general AI Logic workflow level, but the exact mode used in that test was not recorded.
 - Do not deploy or enable optional cloud sync for the submission. Keep all four production sync gates disabled. Do not merge the Turnstile POC before submission.
 
+
+## 2026-11-28 — Release acceptance audit / hardening checkpoint
+
+- Inspected the latest main commit and its exact GitHub Actions run. The baseline CI passed all automated checks and uploaded the Chrome extension package listed above.
+- Confirmed from source that Tutor and quiz flows select among Firebase AI Logic's three inference modes and map the SDK-reported `inferenceSource`. `ONLY_ON_DEVICE` awaits device-model initialization; the SDK documents that unavailable on-device-only inference should fail rather than use cloud. `PREFER_ON_DEVICE` may use the cloud while the local model is not ready.
+- The supported model identifiers in the current code (`gemini-4-hydrogen` for audio transcription and `gemini-3.5-flash-lite` for Tutor/quiz cloud inference) are listed in the current Firebase AI Logic model/audio documentation. Do not change them based on guesswork.
+- User-confirmed desktop Chrome testing covers the core Phase 4/5 behavior and working Firebase AI Logic for notes/Tutor. Actual inference source was not captured in that test. The remaining hybrid acceptance is a supported Chrome test that selects On-device only and visibly receives `ON_DEVICE`, plus a separate Prefer on-device source check.
+- Audio transcription is guarded by an unchecked-by-default consent state and blocked in On-device only mode. The side-panel Start action is disabled until the separate consent checkbox is checked.
+- The quiz validator previously accepted any output count from 3 to 10 even when the learner selected a specific count. The release-hardening branch now passes the requested count into validation and rejects mismatched AI output; a regression test covers this.
+- The baseline has no committed npm lockfile and CI currently installs with `npm install`; this makes dependency resolution less reproducible than `npm ci`. Record as a post-submission hygiene item unless there is time to add and verify the lockfile without destabilizing the release.
+- Account/auth live lifecycle QA and the Account sync/recovery UI remain unverified in desktop Chrome. They are not required for the primary demo path; do not demo them as live cloud sync.
+- The current main baseline remains the reference until the release-hardening PR passes CI and is merged.
 
 ## 2026-11-28 — Cloud sync and disabled-feature audit
 
@@ -61,15 +73,14 @@ Cloud artifact sync is intentionally withheld because the extension's debug App 
 
 ## 1. Latest verified build
 
-- **CI run:** https://github.com/Wizzyfrosh/LearnLens-AI/actions/runs/46064574582
-- **Commit:** `e1b3fc21d9a1be5db3b5416f4af37cd13474878d`
+- **Baseline CI run:** https://github.com/Wizzyfrosh/LearnLens-AI/actions/runs/46184161152
+- **Baseline commit:** `957236651de501617e4c19e83b9a132af3aefdfc` (main).
 - **Result:** SUCCESS.
-- **Passed:** TypeScript typecheck, 15 Vitest files / 172 unit tests, 11 Firestore Rules emulator tests, 29 Firebase Functions/Admin emulator tests, production build, Chrome extension package verification, and artifact upload.
-- **Artifact:** `learnlens-chrome-extension` (artifact ID `15230646330`).
-- **Artifact SHA-256:** `01ab18bef9f9b0f15d6fa85070bd4347c90a2877660359b43a2cca81dff99a20`.
-- **Artifact size:** 170,173 bytes.
+- **Passed:** TypeScript typecheck; 15 Vitest files / 172 unit tests; 11 Firestore Rules emulator tests; 29 Firebase Functions/Admin emulator tests; production build; Chrome extension package verification; artifact upload.
+- **Artifact:** `learnlens-chrome-extension` (artifact ID `15279300798`), 170,173 bytes; expires 2026-12-28.
 - **Package/manifest version:** 0.1.0.
-- **Important:** CI uses demo Firebase projects and the development App Check debug configuration. Passing CI does not prove a live deployment or production App Check compatibility.
+- **Important:** This CI run built the baseline main commit. It verifies the repository build and emulator suites, not live Firebase deployment, on-device inference, account lifecycle QA, or production App Check compatibility. The release-hardening branch must pass its own PR CI before merging.
+
 
 ## 2. Phase 4 — Study notes and local persistence
 

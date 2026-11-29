@@ -1,6 +1,6 @@
 # LearnLens AI — Phase 6B Firebase Auth Setup
 
-**Status:** Email/password authentication and initial Firestore Rules are implemented in the extension code. Live Firebase Console configuration and desktop Chrome verification are still required. Cloud sync is not implemented.
+**Status:** Email/password authentication and initial Firestore Rules are implemented in the extension code. Live Firebase Console configuration and desktop Chrome verification are still required. The sync protocol, local recovery foundation, Firestore Functions, and rules also exist in source, but the four client sync gates remain hard-disabled and no live sync deployment is confirmed. Signing in does not upload or download learning records.
 
 ## 1. Enable Email/Password sign-in
 
@@ -58,7 +58,7 @@ Use a test account, not a primary account holding unrelated data. Do not share p
 
 The checked-in `firestore.rules` file is deny-by-default. It permits a verified user to read/create/update only their own `users/{uid}/settings/sync` document, with a strict field allow-list and server timestamp validation.
 
-All lesson, note, quiz, attempt, device, receipt, and conflict paths remain denied until the sync engine and matching schema validators are implemented.
+All lesson, note, quiz, attempt, device, receipt, and conflict paths remain denied by the current catch-all rule. Sync DTOs, the mutation/pull server functions, and local merge/recovery foundations now exist in source, but the client gates remain false and no live sync is enabled. Emulator tests do not imply a live deployment.
 
 Run locally with Node.js 24 and Java 21:
 

@@ -45,26 +45,32 @@ Audience: students, self-taught developers, online course learners, professional
 
 ## 4. Scope
 
-### Hackathon MVP
-1. Detect a YouTube watch page.
-2. Load a timestamped transcript from an accessible source or user import.
-3. Ask a transcript-grounded question.
-4. Route inference through Firebase AI Logic using selected hybrid mode.
-5. Display answer and actual inference source.
-6. Respect local-only privacy choice.
-7. Deliver installable, demonstrable Chrome extension.
+### Current hackathon MVP implementation
 
-### Later
-- Automatic caption discovery.
-- Timestamp notes and bookmarks.
-- Quiz generation, scoring, explanations.
-- Local learning history/revision dashboard.
-- Optional Firebase Auth/Firestore sync.
-- TikTok/Facebook adapters only where permitted transcript access is demonstrated.
-- Android after Chrome workflow is stable.
+The current Chrome extension implements the main lesson-learning loop:
 
-Do not sacrifice the core vertical slice by attempting every platform and future feature at once.
+1. Detect a YouTube watch page and keep lesson context in sync with same-tab navigation.
+2. Capture captions visibly rendered by YouTube after the learner starts capture, or import a timestamped VTT/SRT/plain-text transcript.
+3. Ask transcript-grounded Tutor questions using Firebase AI Logic; the response includes the SDK-reported inference source.
+4. Generate structured study notes from the lesson transcript, save them locally, then edit, search, reopen, and export them.
+5. Generate transcript-grounded quizzes (multiple choice, true/false, and short answer), optionally scoped to a topic or timestamp range; validate the output, score objective answers locally, and save attempts.
+6. Restore local learning sessions and revisit saved notes, quizzes, and attempts.
+7. Optionally transcribe active lesson tab audio through Firebase AI Logic after separate explicit consent. This path is cloud-only and does not claim exact timestamps.
 
+The extension also includes optional Firebase Email/Password authentication. The full live account lifecycle still needs a separate desktop Chrome QA pass.
+
+### Implemented foundations that are intentionally inactive
+
+- Optional account sync protocol, allow-listed DTOs, authenticated Firebase Functions, local recovery/conflict foundations, and Firestore Rules are in source and emulator-tested. All four client cloud gates remain false; the live sync backend is not confirmed deployed and records are not synchronized.
+- Prefer-on-device, on-device-only, and cloud-only inference paths are implemented. The user's confirmed AI Logic tests prove working extension-to-Firebase AI Logic requests, but local Gemini Nano execution and actual `ON_DEVICE` source still require a supported-device acceptance test.
+
+### Deferred
+
+- Production App Check attestation for general public distribution.
+- Live cloud sync deployment, two-device QA, and production Auth/sync configuration.
+- TikTok/Facebook adapters and Android companion; these are outside the current Chrome-first submission scope.
+
+Do not sacrifice the verified Chrome vertical slice by attempting every future platform or optional cloud capability before submission.
 ## 5. Official hackathon requirements
 
 Google #BuildHybridAI 2026 asks entrants to build a generative AI application using Firebase AI Logic and supported Firebase products such as App Check, Remote Config, Firestore, and Authentication.
@@ -190,7 +196,7 @@ Current files:
 - src/ui/App.tsx
 - .github/workflows/ci.yml
 
-This is an early scaffold. File existence does not prove runtime completion. Read PROJECT_STATUS.md for actual verified state.
+This is a working Chrome extension MVP with locally persisted notes and quizzes, plus optional AI/auth/sync foundations. Source-file existence alone does not prove runtime completion. Read PROJECT_STATUS.md for the user-confirmed and CI-verified state.
 
 ## 11. Suggested demo (<= 3 minutes)
 
