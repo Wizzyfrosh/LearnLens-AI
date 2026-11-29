@@ -14,7 +14,6 @@ export type ExtensionMessage =
   | { type: "LEARNLENS_START_CAPTION_CAPTURE"; tabId: number }
   | { type: "LEARNLENS_STOP_CAPTION_CAPTURE"; tabId: number }
   | { type: "LEARNLENS_CAPTURE_FINISHED"; videoId: string }
-  | { type: "LEARNLENS_MIC_PERMISSION_RESULT"; granted: boolean; message?: string }
   | { type: "LEARNLENS_CONTENT_START_CAPTION_CAPTURE" }
   | { type: "LEARNLENS_CONTENT_STOP_CAPTION_CAPTURE" }
   | { type: "LEARNLENS_OPEN_QUIZ_OVERLAY" }
