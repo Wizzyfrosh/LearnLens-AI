@@ -78,7 +78,7 @@ No Firebase SDK is imported into this page. No Turnstile secret, Firebase creden
 
 ## Not yet deployed
 
-No domain, Turnstile widget, site key, hosted-page deployment or production extension ID has been configured. The page is a CI-tested implementation slice only. The isolated extension coordinator and separate MV3 test lab now exist, but the end-to-end Chrome test is still pending.
+The `learnlens-lab.workers.dev` Workers subdomain and a Cloudflare Turnstile widget for that hostname, `localhost`, and `127.0.0.1` have been provisioned outside the repository. The public site key is not committed. The private secret is not configured in Firebase because the test project remains on Spark. No hosted-page deployment or production extension ID exists. The page is a CI-tested implementation slice only, and the end-to-end Chrome test is still pending.
 
 
 ## Bootstrap transport note
