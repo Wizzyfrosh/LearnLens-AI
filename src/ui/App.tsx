@@ -2805,7 +2805,7 @@ export default function App() {
                 className={voiceListening ? "secondary-button voice-mic-button listening" : "secondary-button voice-mic-button"}
                 type="button"
                 onClick={voiceListening ? stopVoiceQuestion : microphonePermission === "granted" ? startVoiceQuestion : openVoiceMicrophonePermission}
-                disabled={busy || segmentCount === 0 || (!voiceListening && (voiceAvailability !== "available" || microphonePermission === "checking"))}
+                disabled={busy || segmentCount === 0 || (!voiceListening && microphonePermission === "checking")}
                 aria-label={voiceListening ? "Stop voice question" : "Start voice question"}
               >
                 {voiceListening ? <MicOff size={15} /> : microphonePermission === "granted" ? <Mic size={15} /> : <Mic size={15} />}
