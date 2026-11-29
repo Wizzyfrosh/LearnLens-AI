@@ -37,7 +37,6 @@
 - Confirmed from source that Tutor and quiz flows select among Firebase AI Logic's three inference modes and map the SDK-reported `inferenceSource`. `ONLY_ON_DEVICE` awaits device-model initialization; the SDK documents that unavailable on-device-only inference should fail rather than use cloud. `PREFER_ON_DEVICE` may use the cloud while the local model is not ready.
 - The current Tutor/quiz cloud inference model identifier is `gemini-3.5-flash-lite`. Audio transcription is no longer part of the current product scope.
 - User-confirmed desktop Chrome testing covers the core Phase 4/5 behavior and working Firebase AI Logic for notes/Tutor. Actual inference source was not captured in that test. The remaining hybrid acceptance is a supported Chrome test that selects On-device only and visibly receives `ON_DEVICE`, plus a separate Prefer on-device source check.
-- Audio transcription is guarded by an unchecked-by-default consent state and blocked in On-device only mode. The side-panel Start action is disabled until the separate consent checkbox is checked.
 - The quiz validator previously accepted any output count from 3 to 10 even when the learner selected a specific count. The release-hardening branch now passes the requested count into validation and rejects mismatched AI output; a regression test covers this.
 - The baseline has no committed npm lockfile and CI currently installs with `npm install`; this makes dependency resolution less reproducible than `npm ci`. Record as a post-submission hygiene item unless there is time to add and verify the lockfile without destabilizing the release.
 - Account/auth live lifecycle QA and the Account sync/recovery UI remain unverified in desktop Chrome. They are not required for the primary demo path; do not demo them as live cloud sync.
@@ -217,7 +216,7 @@ Cloud artifact sync is intentionally withheld because the extension's debug App 
 
 **Data model decisions**
 - Added [Cloud Sync Data Model](./CLOUD_SYNC_DATA_MODEL.md) defining cloud DTO allow-lists, Firestore paths under `users/{uid}`, v6 local sync metadata/outbox stores, revision compare-and-set, conflict copies, child tombstones, account-switch safeguards, and the threat model.
-- Full transcript text, transcript segments, raw audio, tutor prompts/conversations, tokens, and browser state are excluded from v1 sync. Quiz evidence quotes and learner answers are included only when their respective sync categories are explicitly enabled.
+- Full transcript text, transcript segments, tutor prompts/conversations, tokens, and browser state are excluded from v1 sync. Quiz evidence quotes and learner answers are included only when their respective sync categories are explicitly enabled.
 - Selected email/password as the first Auth method, with verification and password-reset flows. OAuth popup/redirect is deferred.
 - Phase 6A was completed before Auth or sync implementation began; the subsequent Phase 6B implementation is recorded below. No learning-artifact Firestore writes or sync engine have been implemented.
 
@@ -361,7 +360,7 @@ See [Phase 6B Auth Setup](./PHASE6B_AUTH_SETUP.md) for the console setup and man
 - Added `src/services/sync-settings-client.ts` for the `updateSyncSettings` callable. It verifies the requested UID matches the signed-in account, requires a verified email, obtains an Auth token, validates the exact category map and validates the server's confirmation response. The transport is injectable for tests.
 - `SYNC_SERVER_CONSENT_WRITES_ENABLED` is hard-coded to `false`. The Firebase wrapper checks this before reading Auth, initializing Functions/App Check, or making a network request. No server-consent write has been attempted.
 - Account UI now offers an explicit consent review step with selected categories and a required acknowledgement. It distinguishes sync scope from the separate audio-transcription permission.
-- Full transcript text and the complete caption stream are excluded from sync. If Quizzes are selected, short evidence excerpts attached to quiz questions are included. Audio is excluded from sync; the separate audio-transcription feature may still send tab audio for transcription after its own explicit user action/consent.
+- Full transcript text and the complete caption stream are excluded from sync. If Quizzes are selected, short evidence excerpts attached to quiz questions are included.
 - Backend validation and Firestore Rules reject enabled consent with zero selected categories. Attempts still require Quiz definitions.
 - Reviewing consent does not claim records, queue uploads, or enable pull/writes. Local category choices and local first-claim behavior remain on-device only.
 - Consent status retrieval and the two-step withdrawal/status control were completed in Phase 6.5. Both server-consent read and write gates remain disabled pending a production App Check decision and live Auth QA.
